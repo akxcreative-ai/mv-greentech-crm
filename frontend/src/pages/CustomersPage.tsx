@@ -16,6 +16,7 @@ import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { Badge } from '../components/ui/Badge';
 import { LocationSelector } from '../components/ui/LocationSelector';
+import { INDUSTRY_MASTER_LIST } from '../data/industries';
 import { AlertCircle } from 'lucide-react';
 
 const customerSchema = z.object({
@@ -297,12 +298,17 @@ export const CustomersPage: React.FC = () => {
                 {...register('name')}
               />
             </div>
-            <Input
+            <Select
               label="Industry / Segment"
-              placeholder="e.g. Solar Energy, Wastewater, HVAC"
+              placeholder="Select Industry"
               error={errors.industry?.message}
               {...register('industry')}
-            />
+            >
+              <option value="">Select Industry</option>
+              {INDUSTRY_MASTER_LIST.map((ind) => (
+                <option key={ind} value={ind}>{ind}</option>
+              ))}
+            </Select>
             <Select label="Customer Type" {...register('customerType')}>
               <option value="Direct Client">Direct Client</option>
               <option value="Distributor">Distributor</option>

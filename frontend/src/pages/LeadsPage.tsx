@@ -26,6 +26,7 @@ import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 
 import { LocationSelector } from '../components/ui/LocationSelector';
+import { INDUSTRY_MASTER_LIST } from '../data/industries';
 
 const leadFormSchema = z.object({
   customerName: z.string().min(2, 'Customer name is required'),
@@ -528,12 +529,17 @@ export const LeadsPage: React.FC = () => {
                 error={errors.email?.message}
                 {...register('email')}
               />
-              <Input
+              <Select
                 label="Industry"
-                placeholder="e.g. Manufacturing, Solar, Water"
+                placeholder="Select Industry"
                 error={errors.industry?.message}
                 {...register('industry')}
-              />
+              >
+                <option value="">Select Industry</option>
+                {INDUSTRY_MASTER_LIST.map((ind) => (
+                  <option key={ind} value={ind}>{ind}</option>
+                ))}
+              </Select>
             </div>
           </div>
 
