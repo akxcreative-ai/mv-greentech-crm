@@ -33,26 +33,43 @@ body {
   transition: all 0.2s ease;
 }
 
-/* Clean Light Input */
-.glass-input {
-  background: #FFFFFF;
-  border: 1px solid #CBD5E1;
-  border-radius: 0.5rem;
-  color: #0F172A;
-  padding: 0.5rem 0.75rem;
+/* Clean Light Input & Curved Dropdowns */
+.glass-input,
+select,
+select.glass-input {
+  background: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 0.75rem !important; /* Curved edges (rounded-xl) */
+  color: #0F172A !important; /* Crisp black letters */
+  padding: 0.5rem 0.85rem;
   font-size: 0.875rem;
   width: 100%;
-  transition: all 0.2s;
+  transition: all 0.2s ease;
 }
 
-.glass-input:focus {
+.glass-input:focus,
+select:focus {
   outline: none;
-  border-color: #059669;
-  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.15);
+  border-color: #059669 !important;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.15) !important;
 }
 
 .glass-input::placeholder {
   color: #94A3B8;
+}
+
+/* All Dropdown Options: White background & Black letters */
+select option {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important; /* Black letters */
+  padding: 0.5rem 0.75rem !important;
+  font-size: 0.875rem;
+}
+
+select optgroup {
+  background-color: #F8FAFC !important;
+  color: #047857 !important;
+  font-weight: 700 !important;
 }
 
 /* Deep Green Corporate Sidebar */

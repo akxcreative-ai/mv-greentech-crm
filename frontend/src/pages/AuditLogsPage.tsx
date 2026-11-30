@@ -140,16 +140,16 @@ export const AuditLogsPage: React.FC = () => {
               setSelectedEntity(e.target.value);
               setPage(1);
             }}
-            className="glass-input text-xs py-2 px-3 rounded-xl bg-[#0B1220]/80 border border-white/10 text-white focus:outline-none focus:border-blue-500"
+            className="glass-input text-xs py-2 px-3.5 !rounded-xl !bg-white border-slate-300 !text-slate-900 font-medium shadow-sm focus:outline-none focus:border-emerald-500 cursor-pointer"
           >
-            <option value="ALL" className="bg-[#0B1220]">All Entities</option>
-            <option value="User" className="bg-[#0B1220]">User & Auth</option>
-            <option value="Lead" className="bg-[#0B1220]">Lead Pipeline</option>
-            <option value="Customer" className="bg-[#0B1220]">Customer Directory</option>
-            <option value="Quotation" className="bg-[#0B1220]">Quotations</option>
-            <option value="Order" className="bg-[#0B1220]">Orders</option>
-            <option value="Item" className="bg-[#0B1220]">Item Master</option>
-            <option value="Setting" className="bg-[#0B1220]">System Settings</option>
+            <option value="ALL" className="bg-white text-slate-900">All Entities</option>
+            <option value="User" className="bg-white text-slate-900">User & Auth</option>
+            <option value="Lead" className="bg-white text-slate-900">Lead Pipeline</option>
+            <option value="Customer" className="bg-white text-slate-900">Customer Directory</option>
+            <option value="Quotation" className="bg-white text-slate-900">Quotations</option>
+            <option value="Order" className="bg-white text-slate-900">Orders</option>
+            <option value="Item" className="bg-white text-slate-900">Item Master</option>
+            <option value="Setting" className="bg-white text-slate-900">System Settings</option>
           </select>
         </div>
 

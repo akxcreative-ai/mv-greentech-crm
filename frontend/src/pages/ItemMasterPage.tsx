@@ -856,7 +856,7 @@ export const ItemMasterPage: React.FC = () => {
               </label>
               <select
                 {...register('category')}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-slate-900 font-medium shadow-sm cursor-pointer"
               >
                 <option value="">-- Select Category / Subcategory (Optional) --</option>
                 {PRODUCT_CATEGORIES.map((cat) => (

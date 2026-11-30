@@ -166,8 +166,8 @@ export const CustomDropdown: React.FC<CustomDropdownProps> = ({
                     className={clsx(
                       'px-3 py-2 text-sm rounded-xl cursor-pointer flex items-center justify-between transition-colors',
                       isSelected
-                        ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/60'
-                        : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900'
+                        ? 'bg-emerald-50 text-emerald-900 font-bold border border-emerald-200/60'
+                        : 'text-slate-900 font-medium hover:bg-slate-100 hover:text-black'
                     )}
                   >
                     <span>{opt.label}</span>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Globe, MapPin, Building, Edit3 } from 'lucide-react';
+import { Globe, MapPin, Edit3 } from 'lucide-react';
 import { locationsApi } from '../../lib/api';
 
 interface LocationSelectorProps {
@@ -94,19 +94,19 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
   }, [countryValue, stateValue, countries, states]);
 
   return (
-    <div className="space-y-3 p-4 rounded-xl bg-white/[0.02] border border-white/10">
+    <div className="space-y-3 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-800">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-teal-400 flex items-center gap-1.5 uppercase tracking-wider">
-          <Globe className="w-3.5 h-3.5" />
+        <span className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5 uppercase tracking-wider">
+          <Globe className="w-3.5 h-3.5 text-emerald-600" />
           Location & Address Details
         </span>
         <button
           type="button"
           onClick={() => setManualMode(!manualMode)}
-          className="text-xs text-white/50 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 transition"
+          className="text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 shadow-sm transition cursor-pointer"
           title="Toggle between dropdown selection and direct manual text typing"
         >
-          <Edit3 className="w-3 h-3" />
+          <Edit3 className="w-3 h-3 text-emerald-600" />
           {manualMode ? 'Switch to Dropdowns' : 'Manual Entry'}
         </button>
       </div>
@@ -114,8 +114,8 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* Country */}
         <div>
-          <label className="block text-xs font-medium text-white/80 mb-1">
-            Country {required && <span className="text-rose-400">*</span>}
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            Country {required && <span className="text-rose-500">*</span>}
           </label>
           {manualMode ? (
             <input
@@ -123,7 +123,7 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
               value={countryValue}
               onChange={(e) => onCountryChange(e.target.value)}
               placeholder="e.g. India"
-              className="glass-input text-xs"
+              className="glass-input text-xs !bg-white !text-slate-900 !rounded-xl !border-slate-300 shadow-sm"
             />
           ) : (
             <select
@@ -133,11 +133,11 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
                 onStateChange('');
                 onCityChange('');
               }}
-              className="glass-input text-xs bg-navy-900"
+              className="glass-input text-xs !bg-white !text-slate-900 font-medium !rounded-xl !border-slate-300 shadow-sm cursor-pointer"
             >
-              <option value="">Select Country</option>
+              <option value="" className="bg-white text-slate-900">Select Country</option>
               {countries.map((c) => (
-                <option key={c.code} value={c.name} className="bg-navy-900 text-white">
+                <option key={c.code} value={c.name} className="bg-white text-slate-900">
                   {c.name} ({c.code})
                 </option>
               ))}
@@ -147,7 +147,7 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
 
         {/* State / Province */}
         <div>
-          <label className="block text-xs font-medium text-white/80 mb-1">
+          <label className="block text-xs font-medium text-slate-700 mb-1">
             State / Province
           </label>
           {manualMode || states.length === 0 ? (
@@ -156,7 +156,7 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
               value={stateValue}
               onChange={(e) => onStateChange(e.target.value)}
               placeholder="e.g. Maharashtra"
-              className="glass-input text-xs"
+              className="glass-input text-xs !bg-white !text-slate-900 !rounded-xl !border-slate-300 shadow-sm"
             />
           ) : (
             <select
@@ -165,23 +165,23 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
                 onStateChange(e.target.value);
                 onCityChange('');
               }}
-              className="glass-input text-xs bg-navy-900"
+              className="glass-input text-xs !bg-white !text-slate-900 font-medium !rounded-xl !border-slate-300 shadow-sm cursor-pointer"
             >
-              <option value="">Select State / UT</option>
+              <option value="" className="bg-white text-slate-900">Select State / UT</option>
               {states.map((s) => (
-                <option key={s.code} value={s.name} className="bg-navy-900 text-white">
+                <option key={s.code} value={s.name} className="bg-white text-slate-900">
                   {s.name}
                 </option>
               ))}
-              <option value="Other" className="bg-navy-900 text-teal-300">+ Other (Custom)</option>
+              <option value="Other" className="bg-white text-emerald-700 font-semibold">+ Other (Custom)</option>
             </select>
           )}
         </div>
 
         {/* City */}
         <div>
-          <label className="block text-xs font-medium text-white/80 mb-1">
-            City {required && <span className="text-rose-400">*</span>}
+          <label className="block text-xs font-medium text-slate-700 mb-1">
+            City {required && <span className="text-rose-500">*</span>}
           </label>
           {manualMode || cities.length === 0 || stateValue === 'Other' ? (
             <input
@@ -189,21 +189,21 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
               value={cityValue}
               onChange={(e) => onCityChange(e.target.value)}
               placeholder="e.g. Pune"
-              className="glass-input text-xs"
+              className="glass-input text-xs !bg-white !text-slate-900 !rounded-xl !border-slate-300 shadow-sm"
             />
           ) : (
             <select
               value={cityValue}
               onChange={(e) => onCityChange(e.target.value)}
-              className="glass-input text-xs bg-navy-900"
+              className="glass-input text-xs !bg-white !text-slate-900 font-medium !rounded-xl !border-slate-300 shadow-sm cursor-pointer"
             >
-              <option value="">Select City</option>
+              <option value="" className="bg-white text-slate-900">Select City</option>
               {cities.map((city) => (
-                <option key={city} value={city} className="bg-navy-900 text-white">
+                <option key={city} value={city} className="bg-white text-slate-900">
                   {city}
                 </option>
               ))}
-              <option value="Other" className="bg-navy-900 text-teal-300">+ Other (Custom)</option>
+              <option value="Other" className="bg-white text-emerald-700 font-semibold">+ Other (Custom)</option>
             </select>
           )}
         </div>
@@ -213,7 +213,7 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
       {onPostalCodeChange && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
           <div>
-            <label className="block text-xs font-medium text-white/80 mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               Postal / PIN Code
             </label>
             <input
@@ -221,11 +221,11 @@ export const LocationSelector: React.FC<LocationSelectorProps> = ({
               value={postalCodeValue}
               onChange={(e) => onPostalCodeChange(e.target.value)}
               placeholder="e.g. 411001"
-              className="glass-input text-xs"
+              className="glass-input text-xs !bg-white !text-slate-900 !rounded-xl !border-slate-300 shadow-sm"
             />
           </div>
-          <div className="md:col-span-2 flex items-center text-xs text-white/40 pt-5">
-            <MapPin className="w-3.5 h-3.5 mr-1 text-teal-400 shrink-0" />
+          <div className="md:col-span-2 flex items-center text-xs text-slate-500 pt-5">
+            <MapPin className="w-3.5 h-3.5 mr-1 text-emerald-600 shrink-0" />
             Location data automatically standardizes reports and state-wise sales analytics.
           </div>
         </div>

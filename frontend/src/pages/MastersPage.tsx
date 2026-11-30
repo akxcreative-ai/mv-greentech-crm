@@ -217,10 +217,10 @@ export const MastersPage: React.FC = () => {
               <select
                 value={selectedCountryCode}
                 onChange={(e) => setSelectedCountryCode(e.target.value)}
-                className="glass-input text-xs py-2 px-3 rounded-xl bg-[#0B1220] border border-white/10 text-white"
+                className="glass-input text-xs py-2 px-3.5 !rounded-xl !bg-white border-slate-300 !text-slate-900 font-medium shadow-sm cursor-pointer"
               >
                 {countries.map((c) => (
-                  <option key={c.code} value={c.code}>
+                  <option key={c.code} value={c.code} className="bg-white text-slate-900">
                     {c.name} ({c.code})
                   </option>
                 ))}
@@ -283,10 +283,10 @@ export const MastersPage: React.FC = () => {
               <select
                 value={selectedCountryCode}
                 onChange={(e) => setSelectedCountryCode(e.target.value)}
-                className="glass-input text-xs py-2 px-3 rounded-xl bg-[#0B1220] border border-white/10 text-white"
+                className="glass-input text-xs py-2 px-3.5 !rounded-xl !bg-white border-slate-300 !text-slate-900 font-medium shadow-sm cursor-pointer"
               >
                 {countries.map((c) => (
-                  <option key={c.code} value={c.code}>
+                  <option key={c.code} value={c.code} className="bg-white text-slate-900">
                     {c.name}
                   </option>
                 ))}
@@ -296,10 +296,10 @@ export const MastersPage: React.FC = () => {
               <select
                 value={selectedStateCode}
                 onChange={(e) => setSelectedStateCode(e.target.value)}
-                className="glass-input text-xs py-2 px-3 rounded-xl bg-[#0B1220] border border-white/10 text-white"
+                className="glass-input text-xs py-2 px-3.5 !rounded-xl !bg-white border-slate-300 !text-slate-900 font-medium shadow-sm cursor-pointer"
               >
                 {states.map((s) => (
-                  <option key={s.code} value={s.code}>
+                  <option key={s.code} value={s.code} className="bg-white text-slate-900">
                     {s.name} ({s.code})
                   </option>
                 ))}
