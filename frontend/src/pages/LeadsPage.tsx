@@ -10,6 +10,7 @@ import {
   Eye,
   Pencil,
   Archive,
+  Trash2,
   Target,
   UserCheck,
   AlertCircle,
@@ -218,6 +219,16 @@ export const LeadsPage: React.FC = () => {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => leadsApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['leads'] });
+    },
+    onError: (err: any) => {
+      alert(err.response?.data?.error || 'Failed to permanently delete lead');
+    },
+  });
+
   const archiveMutation = useMutation({
     mutationFn: (id: string) => leadsApi.archive(id),
     onSuccess: () => {
@@ -330,40 +341,19 @@ export const LeadsPage: React.FC = () => {
       render: (lead) => (
         <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => navigate(`/leads/${lead.id}`)}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors"
-            title="View Details"
-          >
-            <Eye className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => openEditModal(lead)}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-blue-400 transition-colors"
-            title="Edit Lead"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button
             onClick={() => {
-              if (window.confirm(`Convert lead "${lead.customerName}" into a permanent Customer record?`)) {
-                convertToCustomerMutation.mutate(lead.id);
+              if (
+                window.confirm(
+                  `Are you sure you want to PERMANENTLY delete lead "${lead.customerName}" (${lead.leadNumber})?\n\nWarning: This action cannot be undone and will permanently remove this lead from the database.`
+                )
+              ) {
+                deleteMutation.mutate(lead.id);
               }
             }}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-emerald-400 transition-colors"
-            title="Convert to Customer"
+            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 transition-colors cursor-pointer shadow-sm"
+            title="Delete Lead Permanently"
           >
-            <UserCheck className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => {
-              if (window.confirm(`Archive lead ${lead.leadNumber}?`)) {
-                archiveMutation.mutate(lead.id);
-              }
-            }}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-rose-400 transition-colors"
-            title="Archive Lead"
-          >
-            <Archive className="w-4 h-4" />
+            <Trash2 className="w-4 h-4" />
           </button>
         </div>
       ),

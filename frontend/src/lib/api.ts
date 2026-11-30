@@ -87,6 +87,10 @@ export const leadsApi = {
     const res = await api.put(`/v1/leads/${id}/archive`);
     return res.data;
   },
+  delete: async (id: string): Promise<ApiResponse<void>> => {
+    const res = await api.delete(`/v1/leads/${id}`);
+    return res.data;
+  },
   assign: async (id: string, data: { userId: string; notes?: string }): Promise<ApiResponse<Lead>> => {
     const res = await api.put(`/v1/leads/${id}/assign`, data);
     return res.data;

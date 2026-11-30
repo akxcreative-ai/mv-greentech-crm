@@ -540,6 +540,52 @@ router.put('/:id/archive', async (req, res, next) => {
         next(error);
     }
 });
+// DELETE /:id - Permanently delete lead
+router.delete('/:id', async (req, res, next) => {
+    try {
+        const { id } = req.params;
+        const currentUserId = req.user.id;
+        if (req.user?.role === 'SALESPERSON') {
+            res.status(403).json({ success: false, error: 'Access forbidden: Salespersons cannot delete leads' });
+            return;
+        }
+        const lead = await prisma_1.prisma.lead.findUnique({ where: { id } });
+        if (!lead) {
+            res.status(404).json({ success: false, error: 'Lead not found' });
+            return;
+        }
+        // Clean up dependent child records in a transaction to safely permanently delete
+        await prisma_1.prisma.$transaction([
+            prisma_1.prisma.leadActivity.deleteMany({ where: { leadId: id } }),
+            prisma_1.prisma.leadAssignment.deleteMany({ where: { leadId: id } }),
+            prisma_1.prisma.followUp.deleteMany({ where: { leadId: id } }),
+            prisma_1.prisma.quotation.updateMany({ where: { leadId: id }, data: { leadId: null } }),
+            prisma_1.prisma.order.updateMany({ where: { leadId: id }, data: { leadId: null } }),
+            prisma_1.prisma.lead.delete({ where: { id } }),
+            prisma_1.prisma.auditLog.create({
+                data: {
+                    userId: currentUserId,
+                    action: 'DELETE',
+                    entity: 'Lead',
+                    entityId: id,
+                    changes: {
+                        leadNumber: lead.leadNumber,
+                        customerName: lead.customerName,
+                        status: lead.status,
+                        deletedAt: new Date().toISOString(),
+                    },
+                },
+            }),
+        ]);
+        res.json({
+            success: true,
+            message: `Lead ${lead.leadNumber} has been permanently deleted`,
+        });
+    }
+    catch (error) {
+        next(error);
+    }
+});
 // GET /:id/activities - Get lead activities
 router.get('/:id/activities', async (req, res, next) => {
     try {

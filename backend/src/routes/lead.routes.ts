@@ -632,6 +632,56 @@ router.put('/:id/archive', async (req: Request, res: Response, next: NextFunctio
   }
 });
 
+// DELETE /:id - Permanently delete lead
+router.delete('/:id', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const currentUserId = req.user!.id;
+
+    if (req.user?.role === 'SALESPERSON') {
+      res.status(403).json({ success: false, error: 'Access forbidden: Salespersons cannot delete leads' });
+      return;
+    }
+
+    const lead = await prisma.lead.findUnique({ where: { id } });
+    if (!lead) {
+      res.status(404).json({ success: false, error: 'Lead not found' });
+      return;
+    }
+
+    // Clean up dependent child records in a transaction to safely permanently delete
+    await prisma.$transaction([
+      prisma.leadActivity.deleteMany({ where: { leadId: id } }),
+      prisma.leadAssignment.deleteMany({ where: { leadId: id } }),
+      prisma.followUp.deleteMany({ where: { leadId: id } }),
+      prisma.quotation.updateMany({ where: { leadId: id }, data: { leadId: null } }),
+      prisma.order.updateMany({ where: { leadId: id }, data: { leadId: null } }),
+      prisma.lead.delete({ where: { id } }),
+      prisma.auditLog.create({
+        data: {
+          userId: currentUserId,
+          action: 'DELETE',
+          entity: 'Lead',
+          entityId: id,
+          changes: {
+            leadNumber: lead.leadNumber,
+            customerName: lead.customerName,
+            status: lead.status,
+            deletedAt: new Date().toISOString(),
+          },
+        },
+      }),
+    ]);
+
+    res.json({
+      success: true,
+      message: `Lead ${lead.leadNumber} has been permanently deleted`,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /:id/activities - Get lead activities
 router.get('/:id/activities', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
