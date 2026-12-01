@@ -509,13 +509,13 @@ router.put('/:id/archive', async (req, res, next) => {
     try {
         const { id } = req.params;
         const currentUserId = req.user.id;
-        if (req.user?.role === 'SALESPERSON') {
-            res.status(403).json({ success: false, error: 'Access forbidden: Salespersons cannot archive leads' });
-            return;
-        }
         const lead = await prisma_1.prisma.lead.findUnique({ where: { id } });
         if (!lead) {
             res.status(404).json({ success: false, error: 'Lead not found' });
+            return;
+        }
+        if (req.user?.role === 'SALESPERSON' && lead.accountOwnerId !== currentUserId && lead.createdById !== currentUserId) {
+            res.status(403).json({ success: false, error: 'Access forbidden: You can only archive your own leads' });
             return;
         }
         const updatedLead = await prisma_1.prisma.lead.update({
@@ -545,13 +545,13 @@ router.delete('/:id', async (req, res, next) => {
     try {
         const { id } = req.params;
         const currentUserId = req.user.id;
-        if (req.user?.role === 'SALESPERSON') {
-            res.status(403).json({ success: false, error: 'Access forbidden: Salespersons cannot delete leads' });
-            return;
-        }
         const lead = await prisma_1.prisma.lead.findUnique({ where: { id } });
         if (!lead) {
             res.status(404).json({ success: false, error: 'Lead not found' });
+            return;
+        }
+        if (req.user?.role === 'SALESPERSON' && lead.accountOwnerId !== currentUserId && lead.createdById !== currentUserId) {
+            res.status(403).json({ success: false, error: 'Access forbidden: You can only delete your own leads' });
             return;
         }
         // Clean up dependent child records in a transaction to safely permanently delete

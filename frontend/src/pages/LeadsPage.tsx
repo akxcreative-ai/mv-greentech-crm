@@ -341,6 +341,42 @@ export const LeadsPage: React.FC = () => {
       render: (lead) => (
         <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
+            onClick={() => navigate(`/leads/${lead.id}`)}
+            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-white transition-colors"
+            title="View Details"
+          >
+            <Eye className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => openEditModal(lead)}
+            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-blue-400 transition-colors"
+            title="Edit Lead"
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              if (window.confirm(`Convert lead "${lead.customerName}" into a permanent Customer record?`)) {
+                convertToCustomerMutation.mutate(lead.id);
+              }
+            }}
+            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-emerald-400 transition-colors"
+            title="Convert to Customer"
+          >
+            <UserCheck className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              if (window.confirm(`Archive lead ${lead.leadNumber}?`)) {
+                archiveMutation.mutate(lead.id);
+              }
+            }}
+            className="p-1.5 rounded-lg hover:bg-white/10 text-white/60 hover:text-rose-400 transition-colors"
+            title="Archive Lead"
+          >
+            <Archive className="w-4 h-4" />
+          </button>
+          <button
             onClick={() => {
               if (
                 window.confirm(
