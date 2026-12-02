@@ -1,7 +1,11 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const zod_1 = require("zod");
+const pdfkit_1 = __importDefault(require("pdfkit"));
 const prisma_1 = require("../lib/prisma");
 const auth_1 = require("../middleware/auth");
 const validate_1 = require("../middleware/validate");
@@ -319,6 +323,95 @@ router.post('/dispatches/:id/deliver', (0, auth_1.requireRole)(...DISPATCH_WRITE
             data: result,
             message: `Delivery confirmed for ${dispatch.dispatchNumber}`,
         });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+// GET /dispatches/:id/pdf - Delivery Challan & Packing Slip PDF
+router.get('/dispatches/:id/pdf', (0, auth_1.requireRole)(...DISPATCH_READ_ROLES), async (req, res, next) => {
+    try {
+        const dispatch = await prisma_1.prisma.dispatch.findUnique({
+            where: { id: req.params.id },
+            include: {
+                order: { select: { orderNumber: true, customerPoNumber: true } },
+                customer: true,
+                dispatchedBy: { select: { firstName: true, lastName: true } },
+                items: true,
+                deliveryConfirmation: true,
+            },
+        });
+        if (!dispatch) {
+            res.status(404).json({ success: false, error: 'Dispatch record not found' });
+            return;
+        }
+        const companySetting = await prisma_1.prisma.setting.findUnique({ where: { key: 'company_profile' } });
+        const companyData = companySetting?.value || {};
+        const companyName = companyData.companyName || 'MV GREENTECH PVT LTD';
+        const doc = new pdfkit_1.default({ margin: 40, size: 'A4' });
+        const chunks = [];
+        doc.on('data', (c) => chunks.push(c));
+        doc.on('end', () => {
+            const buf = Buffer.concat(chunks);
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `inline; filename="DeliveryChallan-${dispatch.dispatchNumber}.pdf"`);
+            res.setHeader('Content-Length', buf.length);
+            res.end(buf);
+        });
+        doc.fontSize(18).fillColor('#064e3b').text(companyName);
+        doc.fontSize(9).fillColor('#475569').text(companyData.address || 'Industrial Sensors & Process Automation');
+        if (companyData.gstNumber)
+            doc.text(`GSTIN: ${companyData.gstNumber}`);
+        doc.moveDown(0.8);
+        doc.rect(40, doc.y, 515, 24).fillColor('#064e3b').fill();
+        doc.fontSize(12).fillColor('#ffffff').text('DELIVERY CHALLAN & PACKING SLIP', 40, doc.y - 18, { align: 'center', width: 515 });
+        doc.moveDown(1.2);
+        const topY = doc.y;
+        doc.fontSize(10).fillColor('#064e3b').text('Consignee / Customer:', 40, topY);
+        doc.fontSize(9).fillColor('#0f172a').text(dispatch.customer.name, 40, topY + 14);
+        if (dispatch.customer.address)
+            doc.fillColor('#475569').text(dispatch.customer.address, 40, doc.y, { width: 250 });
+        if (dispatch.customer.city)
+            doc.text(`${dispatch.customer.city}${dispatch.customer.state ? `, ${dispatch.customer.state}` : ''}`);
+        if (dispatch.customer.gstNumber)
+            doc.text(`GSTIN: ${dispatch.customer.gstNumber}`);
+        doc.fontSize(9).fillColor('#0f172a');
+        doc.text(`Dispatch ID: ${dispatch.dispatchNumber}`, 320, topY, { align: 'right', width: 235 });
+        doc.text(`Challan #: ${dispatch.deliveryChallanNumber || dispatch.dispatchNumber}`, 320, topY + 14, { align: 'right', width: 235 });
+        doc.text(`Sales Order: ${dispatch.order.orderNumber}`, 320, topY + 28, { align: 'right', width: 235 });
+        if (dispatch.order.customerPoNumber)
+            doc.text(`Customer PO: ${dispatch.order.customerPoNumber}`, 320, topY + 42, { align: 'right', width: 235 });
+        doc.text(`Dispatch Date: ${dispatch.dispatchDate.toISOString().split('T')[0]}`, 320, topY + 56, { align: 'right', width: 235 });
+        let y = Math.max(doc.y + 15, topY + 85);
+        doc.fontSize(8.5).fillColor('#334155').text(`Transporter: ${dispatch.transporter || 'N/A'}   |   Vehicle #: ${dispatch.vehicleNumber || 'N/A'}   |   E-Way Bill: ${dispatch.ewayBillNumber || 'N/A'}`, 40, y);
+        y += 20;
+        doc.rect(40, y, 515, 20).fillColor('#ecfdf5').fill();
+        doc.fontSize(8.5).fillColor('#064e3b');
+        doc.text('#', 45, y + 6);
+        doc.text('Part Code', 70, y + 6);
+        doc.text('Item Description', 165, y + 6);
+        doc.text('Dispatched Qty', 430, y + 6, { width: 120, align: 'right' });
+        y += 24;
+        dispatch.items.forEach((it, idx) => {
+            doc.fontSize(8.5).fillColor('#0f172a');
+            doc.text(String(idx + 1), 45, y);
+            doc.text(it.partCode, 70, y, { width: 90 });
+            doc.text(it.description, 165, y, { width: 260 });
+            doc.text(`${Number(it.quantity)} ${it.unit}`, 430, y, { width: 120, align: 'right' });
+            y += 20;
+        });
+        if (dispatch.packingInstructions) {
+            y += 12;
+            doc.fontSize(9).fillColor('#064e3b').text('Packing Instructions:', 40, y);
+            doc.fontSize(8.5).fillColor('#334155').text(dispatch.packingInstructions, 40, y + 14, { width: 515 });
+        }
+        doc.moveDown(3);
+        doc.fontSize(8.5).fillColor('#64748b').text(`Prepared By: ${dispatch.dispatchedBy.firstName} ${dispatch.dispatchedBy.lastName}`, 40);
+        doc.text(`Status: ${dispatch.status}`, 40);
+        if (dispatch.deliveryConfirmation) {
+            doc.fillColor('#065f46').text(`Delivered: ${dispatch.deliveryConfirmation.deliveredAt.toISOString().split('T')[0]} | Received By: ${dispatch.deliveryConfirmation.receivedByName || 'Confirmed'}`, 40);
+        }
+        doc.end();
     }
     catch (error) {
         next(error);

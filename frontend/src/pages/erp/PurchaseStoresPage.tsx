@@ -35,6 +35,7 @@ export const PurchaseStoresPage: React.FC = () => {
   const [prVendorId, setPrVendorId] = useState('');
   const [prRequiredDate, setPrRequiredDate] = useState('');
   const [prReason, setPrReason] = useState('');
+  const [prSupportingDoc, setPrSupportingDoc] = useState('');
   const [prItems, setPrItems] = useState<any[]>([]);
 
   // Vendor Modal
@@ -473,7 +474,24 @@ export const PurchaseStoresPage: React.FC = () => {
                       <span className="text-xs text-slate-600">PO: {g.purchaseOrder?.poNumber}</span>
                       <span className="text-xs text-slate-500">Invoice: {g.invoiceNumber}</span>
                     </div>
-                    <span className="text-xs text-slate-400">{new Date(g.receivedDate).toLocaleDateString()}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-400">{new Date(g.receivedDate).toLocaleDateString()}</span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<FileDown className="w-3.5 h-3.5" />}
+                        onClick={async () => {
+                          try {
+                            const blob = await erpApi.downloadGrnPdf(g.id);
+                            window.open(window.URL.createObjectURL(blob), '_blank');
+                          } catch {
+                            alert('Failed to generate GRN PDF');
+                          }
+                        }}
+                      >
+                        GRN PDF
+                      </Button>
+                    </div>
                   </div>
                   <p className="text-xs text-slate-700">Vendor: {g.vendor?.name} | Received by: {g.receivedBy?.firstName} {g.receivedBy?.lastName}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -507,6 +525,21 @@ export const PurchaseStoresPage: React.FC = () => {
             <Input label="Required By Date" type="date" value={prRequiredDate} onChange={(e) => setPrRequiredDate(e.target.value)} />
           </div>
           <Input label="Purchase Reason" required value={prReason} onChange={(e) => setPrReason(e.target.value)} />
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Supporting Document / Quote Attachment (Optional)</label>
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => setPrSupportingDoc(String(reader.result || file.name));
+                reader.readAsDataURL(file);
+              }}
+              className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100"
+            />
+          </div>
 
           <div className="space-y-2">
             <h4 className="text-xs font-bold uppercase text-slate-600">Requested Materials</h4>
@@ -565,6 +598,7 @@ export const PurchaseStoresPage: React.FC = () => {
                   preferredVendorId: prVendorId || null,
                   requiredDate: prRequiredDate || null,
                   reason: prReason,
+                  supportingDoc: prSupportingDoc || null,
                   items: prItems,
                 })
               }

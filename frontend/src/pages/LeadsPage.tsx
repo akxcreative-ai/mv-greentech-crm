@@ -300,7 +300,14 @@ export const LeadsPage: React.FC = () => {
     {
       header: 'Status',
       accessorKey: 'status',
-      render: (lead) => <Badge status={lead.status} size="sm" dot />,
+      render: (lead) => (
+        <div className="flex flex-col gap-1">
+          <Badge status={lead.status} size="sm" dot />
+          {lead.approvalStatus && lead.approvalStatus !== 'APPROVED' && (
+            <Badge status={lead.approvalStatus} size="sm" />
+          )}
+        </div>
+      ),
     },
     {
       header: 'Enquiry Value',

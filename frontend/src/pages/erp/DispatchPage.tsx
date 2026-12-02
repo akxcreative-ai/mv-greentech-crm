@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Truck, PackageCheck, CheckCircle2 } from 'lucide-react';
+import { Truck, PackageCheck, CheckCircle2, FileDown } from 'lucide-react';
 import { erpApi } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { GlassCard } from '../../components/ui/GlassCard';
@@ -168,21 +168,38 @@ export const DispatchPage: React.FC = () => {
                       SO: <strong>{d.order?.orderNumber}</strong> | {d.customer?.name}
                     </span>
                   </div>
-                  {canDispatch && d.status !== 'DELIVERED' && (
+                  <div className="flex items-center gap-2">
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       size="sm"
-                      leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                      onClick={() => {
-                        setDeliverDispatch(d);
-                        setReceivedByName('');
-                        setProofOfDelivery('');
-                        setDeliverRemarks('');
+                      leftIcon={<FileDown className="w-3.5 h-3.5" />}
+                      onClick={async () => {
+                        try {
+                          const blob = await erpApi.downloadDispatchPdf(d.id);
+                          window.open(window.URL.createObjectURL(blob), '_blank');
+                        } catch {
+                          alert('Failed to open Delivery Challan PDF');
+                        }
                       }}
                     >
-                      Confirm Delivery (POD)
+                      Challan PDF
                     </Button>
-                  )}
+                    {canDispatch && d.status !== 'DELIVERED' && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                        onClick={() => {
+                          setDeliverDispatch(d);
+                          setReceivedByName('');
+                          setProofOfDelivery('');
+                          setDeliverRemarks('');
+                        }}
+                      >
+                        Confirm Delivery (POD)
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-600">
@@ -281,6 +298,21 @@ export const DispatchPage: React.FC = () => {
         <div className="space-y-4">
           <Input label="Received By (Customer Representative)" value={receivedByName} onChange={(e) => setReceivedByName(e.target.value)} />
           <Input label="Proof of Delivery (POD Reference / LR Receipt #)" value={proofOfDelivery} onChange={(e) => setProofOfDelivery(e.target.value)} />
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Attach Signed POD File (Optional)</label>
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => setProofOfDelivery(String(reader.result || file.name));
+                reader.readAsDataURL(file);
+              }}
+              className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100"
+            />
+          </div>
           <Input label="Delivery Remarks" value={deliverRemarks} onChange={(e) => setDeliverRemarks(e.target.value)} />
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">

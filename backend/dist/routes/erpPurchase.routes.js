@@ -673,4 +673,75 @@ router.post('/grns', (0, auth_1.requireRole)(...PURCHASE_ROLES), (0, validate_1.
         next(error);
     }
 });
+// GET /grns/:id/pdf - GRN & Inward Material Inspection Certificate PDF
+router.get('/grns/:id/pdf', (0, auth_1.requireRole)(...PURCHASE_ROLES), async (req, res, next) => {
+    try {
+        const grn = await prisma_1.prisma.goodsReceipt.findUnique({
+            where: { id: req.params.id },
+            include: {
+                purchaseOrder: { select: { poNumber: true } },
+                vendor: true,
+                receivedBy: { select: { firstName: true, lastName: true } },
+                items: true,
+            },
+        });
+        if (!grn) {
+            res.status(404).json({ success: false, error: 'GRN not found' });
+            return;
+        }
+        const companySetting = await prisma_1.prisma.setting.findUnique({ where: { key: 'company_profile' } });
+        const companyData = companySetting?.value || {};
+        const companyName = companyData.companyName || 'MV GREENTECH PVT LTD';
+        const doc = new pdfkit_1.default({ margin: 40, size: 'A4' });
+        const chunks = [];
+        doc.on('data', (c) => chunks.push(c));
+        doc.on('end', () => {
+            const buf = Buffer.concat(chunks);
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `inline; filename="GRN-${grn.grnNumber}.pdf"`);
+            res.setHeader('Content-Length', buf.length);
+            res.end(buf);
+        });
+        doc.fontSize(18).fillColor('#064e3b').text(companyName);
+        doc.fontSize(9).fillColor('#475569').text('Central Store — Goods Receipt & Inward Inspection');
+        doc.moveDown(0.8);
+        doc.rect(40, doc.y, 515, 24).fillColor('#064e3b').fill();
+        doc.fontSize(12).fillColor('#ffffff').text('GOODS RECEIPT NOTE (GRN)', 40, doc.y - 18, { align: 'center', width: 515 });
+        doc.moveDown(1.2);
+        const topY = doc.y;
+        doc.fontSize(9).fillColor('#0f172a');
+        doc.text(`GRN Number: ${grn.grnNumber}`, 40, topY);
+        doc.text(`PO Reference: ${grn.purchaseOrder.poNumber}`, 40, topY + 14);
+        doc.text(`Vendor: ${grn.vendor.name} (${grn.vendor.vendorCode})`, 40, topY + 28);
+        doc.text(`Supplier Invoice #: ${grn.invoiceNumber}`, 320, topY, { align: 'right', width: 235 });
+        doc.text(`Received Date: ${grn.receivedDate.toISOString().split('T')[0]}`, 320, topY + 14, { align: 'right', width: 235 });
+        doc.text(`Inspector: ${grn.receivedBy.firstName} ${grn.receivedBy.lastName}`, 320, topY + 28, { align: 'right', width: 235 });
+        let y = topY + 55;
+        doc.rect(40, y, 515, 20).fillColor('#ecfdf5').fill();
+        doc.fontSize(8.5).fillColor('#064e3b');
+        doc.text('#', 45, y + 6);
+        doc.text('Part Code', 65, y + 6);
+        doc.text('Description', 145, y + 6);
+        doc.text('Batch', 300, y + 6);
+        doc.text('Recv', 360, y + 6, { width: 55, align: 'right' });
+        doc.text('Accepted', 420, y + 6, { width: 65, align: 'right' });
+        doc.text('Rejected', 490, y + 6, { width: 60, align: 'right' });
+        y += 24;
+        grn.items.forEach((it, idx) => {
+            doc.fontSize(8.5).fillColor('#0f172a');
+            doc.text(String(idx + 1), 45, y);
+            doc.text(it.partCode, 65, y, { width: 75 });
+            doc.text(it.partDescription, 145, y, { width: 150 });
+            doc.text(it.batchNumber || '—', 300, y, { width: 55 });
+            doc.text(`${Number(it.receivedQty)} ${it.unit}`, 360, y, { width: 55, align: 'right' });
+            doc.fillColor('#065f46').text(String(Number(it.acceptedQty)), 420, y, { width: 65, align: 'right' });
+            doc.fillColor(Number(it.rejectedQty) > 0 ? '#be123c' : '#475569').text(String(Number(it.rejectedQty)), 490, y, { width: 60, align: 'right' });
+            y += 20;
+        });
+        doc.end();
+    }
+    catch (error) {
+        next(error);
+    }
+});
 exports.default = router;

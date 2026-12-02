@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileSpreadsheet, Download } from 'lucide-react';
+import { FileSpreadsheet, Download, FileDown } from 'lucide-react';
 import { erpApi } from '../../lib/api';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { Button } from '../../components/ui/Button';
@@ -11,6 +11,7 @@ const REPORT_TYPES = [
   { value: 'sales-orders', label: 'Sales Orders Report' },
   { value: 'inventory', label: 'Central Store Inventory Report' },
   { value: 'stock-movements', label: 'Stock Movement Ledger' },
+  { value: 'deficiencies', label: 'Material Deficiency Report' },
   { value: 'purchase', label: 'Purchase Orders Report' },
   { value: 'vendors', label: 'Vendor Performance & Master' },
   { value: 'grns', label: 'Goods Receipt (GRN) Report' },
@@ -54,6 +55,20 @@ export const ErpReportsPage: React.FC = () => {
     }
   };
 
+  const handleExportPdf = async () => {
+    try {
+      const blob = await erpApi.exportReportPdf(reportType, {
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        partCode: partCode || undefined,
+      });
+      const url = window.URL.createObjectURL(blob);
+      window.open(url, '_blank');
+    } catch {
+      alert('Failed to export PDF report');
+    }
+  };
+
   const rows = repRes?.data || [];
   const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
 
@@ -66,12 +81,17 @@ export const ErpReportsPage: React.FC = () => {
             Supply Chain & ERP Reports
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Real-time operational analytics with Date, Part Code filters & Excel/CSV export
+            Real-time operational analytics with Date, Part Code filters & PDF / Excel export
           </p>
         </div>
-        <Button variant="primary" size="sm" leftIcon={<Download className="w-4 h-4" />} onClick={handleExportCsv}>
-          Export Excel / CSV
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" leftIcon={<FileDown className="w-4 h-4" />} onClick={handleExportPdf}>
+            Export PDF
+          </Button>
+          <Button variant="primary" size="sm" leftIcon={<Download className="w-4 h-4" />} onClick={handleExportCsv}>
+            Export Excel / CSV
+          </Button>
+        </div>
       </div>
 
       <GlassCard padding={false} className="p-4">

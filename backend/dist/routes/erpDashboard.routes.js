@@ -1,6 +1,10 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const pdfkit_1 = __importDefault(require("pdfkit"));
 const prisma_1 = require("../lib/prisma");
 const auth_1 = require("../middleware/auth");
 const router = (0, express_1.Router)();
@@ -137,6 +141,38 @@ router.get('/reports/:reportType', (0, auth_1.requireRole)(...ERP_ROLES), async 
                     MinLevel: Number(r.minStockLevel),
                     Unit: r.unit,
                 }));
+                break;
+            }
+            case 'deficiencies': {
+                const pendingOrders = await prisma_1.prisma.productionOrder.findMany({
+                    where: { status: { in: ['MATERIAL_PENDING', 'PENDING', 'PLANNED'] } },
+                    include: {
+                        order: { select: { orderNumber: true, customer: { select: { name: true } } } },
+                        materials: { include: { item: { include: { inventory: true } } } },
+                    },
+                });
+                for (const po of pendingOrders) {
+                    for (const mat of po.materials) {
+                        if (partCode && !mat.partCode.toLowerCase().includes(String(partCode).toLowerCase()))
+                            continue;
+                        const avail = Number(mat.item?.inventory?.availableStock ?? mat.item?.currentStock ?? 0);
+                        const reqQty = Math.max(0, Number(mat.requiredQty) - Number(mat.issuedQty));
+                        const shortage = Math.max(0, Number((reqQty - avail).toFixed(2)));
+                        if (shortage > 0) {
+                            rows.push({
+                                SalesOrder: po.order.orderNumber,
+                                Customer: po.order.customer.name,
+                                ProductionID: po.productionNumber,
+                                PartCode: mat.partCode,
+                                Description: mat.partDescription,
+                                Required: reqQty,
+                                Available: avail,
+                                Deficiency: shortage,
+                                Unit: mat.unit,
+                            });
+                        }
+                    }
+                }
                 break;
             }
             case 'stock-movements': {
@@ -308,6 +344,52 @@ router.get('/reports/:reportType', (0, auth_1.requireRole)(...ERP_ROLES), async 
             res.setHeader('Content-Type', 'text/csv');
             res.setHeader('Content-Disposition', `attachment; filename="erp_${reportType}_${new Date().toISOString().split('T')[0]}.csv"`);
             res.send(csvLines.join('\n'));
+            return;
+        }
+        if (format === 'pdf') {
+            const doc = new pdfkit_1.default({ margin: 30, size: 'A4', layout: 'landscape' });
+            const chunks = [];
+            doc.on('data', (c) => chunks.push(c));
+            doc.on('end', () => {
+                const buf = Buffer.concat(chunks);
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setHeader('Content-Disposition', `inline; filename="erp_${reportType}_${new Date().toISOString().split('T')[0]}.pdf"`);
+                res.setHeader('Content-Length', buf.length);
+                res.end(buf);
+            });
+            doc.fontSize(15).fillColor('#064e3b').text(`MV GREENTECH PVT LTD — ERP REPORT: ${reportType.toUpperCase()}`);
+            doc.fontSize(8.5).fillColor('#64748b').text(`Generated: ${new Date().toLocaleString('en-IN')} | Total Records: ${rows.length}`);
+            doc.moveDown(0.8);
+            if (rows.length === 0) {
+                doc.fontSize(10).fillColor('#475569').text('No records matched the selected filters.');
+            }
+            else {
+                const headers = Object.keys(rows[0]).slice(0, 8);
+                const colWidth = 760 / headers.length;
+                let y = doc.y;
+                const drawHeader = (curY) => {
+                    doc.rect(30, curY, 760, 18).fillColor('#064e3b').fill();
+                    doc.fontSize(7.5).fillColor('#ffffff');
+                    headers.forEach((h, idx) => doc.text(h, 34 + idx * colWidth, curY + 5, { width: colWidth - 6, ellipsis: true }));
+                    return curY + 22;
+                };
+                y = drawHeader(y);
+                rows.slice(0, 120).forEach((row, rIdx) => {
+                    if (y > 530) {
+                        doc.addPage({ margin: 30, size: 'A4', layout: 'landscape' });
+                        y = drawHeader(30);
+                    }
+                    if (rIdx % 2 === 1) {
+                        doc.rect(30, y - 2, 760, 16).fillColor('#f8fafc').fill();
+                    }
+                    doc.fontSize(7.5).fillColor('#0f172a');
+                    headers.forEach((h, idx) => {
+                        doc.text(String(row[h] ?? ''), 34 + idx * colWidth, y + 2, { width: colWidth - 6, ellipsis: true });
+                    });
+                    y += 16;
+                });
+            }
+            doc.end();
             return;
         }
         res.json({ success: true, data: rows });

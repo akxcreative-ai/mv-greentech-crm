@@ -37,6 +37,7 @@ export const QuotationDetailPage: React.FC = () => {
   const [packingInstructions, setPackingInstructions] = useState('');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [acceptanceNotes, setAcceptanceNotes] = useState('');
+  const [acceptanceProofUrl, setAcceptanceProofUrl] = useState('');
 
   // Email state
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
@@ -114,6 +115,7 @@ export const QuotationDetailPage: React.FC = () => {
         deliveryDate: deliveryDate || undefined,
         packingInstructions: packingInstructions || undefined,
         specialInstructions: specialInstructions || undefined,
+        acceptanceProofUrl: acceptanceProofUrl || undefined,
         notes: acceptanceNotes || undefined,
       }),
     onSuccess: (res) => {
@@ -519,6 +521,21 @@ export const QuotationDetailPage: React.FC = () => {
             value={acceptanceNotes}
             onChange={(e) => setAcceptanceNotes(e.target.value)}
           />
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Attach Customer PO / Email Proof (PDF/Image)</label>
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => setAcceptanceProofUrl(String(reader.result || file.name));
+                reader.readAsDataURL(file);
+              }}
+              className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-slate-50 file:text-slate-700 hover:file:bg-slate-100"
+            />
+          </div>
 
           <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
             <Button variant="secondary" onClick={() => setIsAcceptModalOpen(false)}>

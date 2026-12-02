@@ -747,6 +747,14 @@ export const erpApi = {
     const res = await api.post(`/v1/erp/dispatches/${dispatchId}/deliver`, data);
     return res.data;
   },
+  downloadGrnPdf: async (id: string): Promise<Blob> => {
+    const res = await api.get(`/v1/erp/grns/${id}/pdf`, { responseType: 'blob' });
+    return res.data;
+  },
+  downloadDispatchPdf: async (id: string): Promise<Blob> => {
+    const res = await api.get(`/v1/erp/dispatches/${id}/pdf`, { responseType: 'blob' });
+    return res.data;
+  },
   // Reports
   getReport: async (reportType: string, params?: Record<string, unknown>): Promise<ApiResponse<any[]>> => {
     const res = await api.get(`/v1/erp/reports/${reportType}`, { params });
@@ -755,6 +763,13 @@ export const erpApi = {
   exportReportCsv: async (reportType: string, params?: Record<string, unknown>): Promise<Blob> => {
     const res = await api.get(`/v1/erp/reports/${reportType}`, {
       params: { ...params, format: 'csv' },
+      responseType: 'blob',
+    });
+    return res.data;
+  },
+  exportReportPdf: async (reportType: string, params?: Record<string, unknown>): Promise<Blob> => {
+    const res = await api.get(`/v1/erp/reports/${reportType}`, {
+      params: { ...params, format: 'pdf' },
       responseType: 'blob',
     });
     return res.data;

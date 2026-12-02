@@ -151,7 +151,14 @@ export const QuotationsPage: React.FC = () => {
     {
       header: 'Status',
       accessorKey: 'status',
-      render: (q) => <Badge status={q.status} size="sm" dot />,
+      render: (q) => (
+        <div className="flex flex-col gap-1">
+          <Badge status={q.status} size="sm" dot />
+          {q.approvalStatus && q.approvalStatus !== 'APPROVED' && q.status !== 'DRAFT' && (
+            <Badge status={q.approvalStatus} size="sm" />
+          )}
+        </div>
+      ),
     },
     {
       header: 'Owner',
