@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { UserCog, Plus, Pencil, UserCheck, UserX, AlertCircle, Trash2 } from 'lucide-react';
+import { UserCog, Plus, Pencil, UserCheck, UserX, AlertCircle, Trash2, Mail, Send, CheckCircle2 } from 'lucide-react';
 import { usersApi } from '../lib/api';
 import type { User, Column } from '../lib/types';
 import { DataTable } from '../components/ui/DataTable';
@@ -16,9 +16,9 @@ import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 
 const userSchema = z.object({
-  firstName: z.string().min(1, 'First name is required'),
-  lastName: z.string().min(1, 'Last name is required'),
-  email: z.string().email('Valid email is required'),
+  firstName: z.string().trim().min(1, 'First name is required'),
+  lastName: z.string().trim().min(1, 'Last name is required'),
+  email: z.string().trim().email('Valid email is required'),
   phone: z.string().optional(),
   role: z.enum([
     'DIRECTOR',
@@ -45,6 +45,10 @@ export const UserManagementPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
+  const [mailPromptUser, setMailPromptUser] = useState<User | null>(null);
+  const [mailJustSaved, setMailJustSaved] = useState(false);
+  const [mailNewPassword, setMailNewPassword] = useState('');
+  const [mailError, setMailError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
@@ -95,17 +99,44 @@ export const UserManagementPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const openSendMailModal = (user: User, justSaved = false, initialError: string | null = null) => {
+    setMailPromptUser(user);
+    setMailJustSaved(justSaved);
+    setMailNewPassword('');
+    setMailError(initialError);
+  };
+
   const saveMutation = useMutation({
-    mutationFn: (data: UserFormData) => {
-      if (editingUser) {
-        return usersApi.update(editingUser.id, data);
-      }
-      return usersApi.create(data);
+    mutationFn: async (data: UserFormData) => {
+      const isEdit = Boolean(editingUser);
+      const res = editingUser
+        ? await usersApi.update(editingUser.id, data)
+        : await usersApi.create(data);
+      return { res, isEdit };
     },
-    onSuccess: (res: any) => {
+    onSuccess: ({ res, isEdit }: { res: any; isEdit: boolean }) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setIsModalOpen(false);
       setFormError(null);
+
+      if (isEdit && res?.data) {
+        if (res?.message) {
+          setStatusNotice(res.message);
+          setTimeout(() => setStatusNotice(null), 7000);
+        }
+        openSendMailModal(res.data, true, null);
+        return;
+      }
+
+      if (!isEdit && res?.emailSent === false && res?.data) {
+        openSendMailModal(
+          res.data,
+          true,
+          'Account created, but automatic email failed to send. You can retry sending below.'
+        );
+        return;
+      }
+
       if (res?.message) {
         setStatusNotice(res.message);
         setTimeout(() => setStatusNotice(null), 7000);
@@ -114,6 +145,32 @@ export const UserManagementPage: React.FC = () => {
     onError: (err: any) => {
       const msg = err.response?.data?.error || err.message || 'Failed to save user. Please verify all fields.';
       setFormError(msg);
+    },
+  });
+
+  const sendEmailMutation = useMutation({
+    mutationFn: async () => {
+      if (!mailPromptUser) throw new Error('No user selected');
+      const trimmedPass = mailNewPassword.trim();
+      if (trimmedPass.length > 0 && trimmedPass.length < 6) {
+        throw new Error('New password must be at least 6 characters (or leave blank).');
+      }
+      return usersApi.sendAccountEmail(
+        mailPromptUser.id,
+        trimmedPass ? { newPassword: trimmedPass } : undefined
+      );
+    },
+    onSuccess: (res: any) => {
+      const sentEmail = mailPromptUser?.email;
+      setMailPromptUser(null);
+      setMailNewPassword('');
+      setMailError(null);
+      setStatusNotice(res?.message || `Account email successfully sent to ${sentEmail}.`);
+      setTimeout(() => setStatusNotice(null), 8000);
+    },
+    onError: (err: any) => {
+      const msg = err.response?.data?.error || err.message || 'Failed to send email.';
+      setMailError(msg);
     },
   });
 
@@ -219,6 +276,13 @@ export const UserManagementPage: React.FC = () => {
             title="Edit User"
           >
             <Pencil className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => openSendMailModal(u, false, null)}
+            className="p-1.5 rounded-lg hover:bg-emerald-500/20 text-white/60 hover:text-emerald-400 transition-colors"
+            title="Send Account Email"
+          >
+            <Mail className="w-4 h-4" />
           </button>
           <button
             onClick={() => toggleStatusMutation.mutate(u.id)}
@@ -341,6 +405,8 @@ export const UserManagementPage: React.FC = () => {
           <Input
             label="Email Address"
             type="email"
+            placeholder="name@gmail.com, name@company.com, etc."
+            helperText="All email providers supported (Gmail, Outlook, Rediffmail, Company domains)"
             required
             error={errors.email?.message}
             {...register('email')}
@@ -428,6 +494,83 @@ export const UserManagementPage: React.FC = () => {
                 isLoading={deleteMutation.isPending}
               >
                 Permanently Delete
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Send Account Email Option Modal (Opens after Save Changes or via Mail Action) */}
+      {mailPromptUser && (
+        <Modal
+          isOpen={!!mailPromptUser}
+          onClose={() => setMailPromptUser(null)}
+          title="Send Account Details Email"
+          subtitle="Deliver login instructions to the saved email address"
+        >
+          <div className="space-y-4">
+            {mailJustSaved && !mailError && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>
+                  Changes saved for <strong>{mailPromptUser.firstName} {mailPromptUser.lastName}</strong>. Ready to send mail!
+                </span>
+              </div>
+            )}
+
+            {mailError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                <span>{mailError}</span>
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Recipient Email:</span>
+                <span className="font-semibold text-slate-900 break-all">{mailPromptUser.email}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">User &amp; Role:</span>
+                <span className="font-medium text-slate-800">
+                  {mailPromptUser.firstName} {mailPromptUser.lastName} ({mailPromptUser.role.replace(/_/g, ' ')})
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Portal URL:</span>
+                <span className="font-medium text-emerald-700">https://mvgreentechcrm.in/login</span>
+              </div>
+            </div>
+
+            <Input
+              label="New / Temporary Password (Optional)"
+              type="text"
+              placeholder="Leave blank to keep existing password, or enter new password (min 6 chars)"
+              helperText="If entered, user's password will be updated and included inside this email."
+              value={mailNewPassword}
+              onChange={(e) => {
+                setMailNewPassword(e.target.value);
+                if (mailError) setMailError(null);
+              }}
+            />
+
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setMailPromptUser(null)}
+                disabled={sendEmailMutation.isPending}
+              >
+                Skip / Close
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                leftIcon={<Send className="w-4 h-4" />}
+                onClick={() => sendEmailMutation.mutate()}
+                isLoading={sendEmailMutation.isPending}
+              >
+                Send Mail Now
               </Button>
             </div>
           </div>

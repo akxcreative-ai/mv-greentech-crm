@@ -415,6 +415,13 @@ export const usersApi = {
     const res = await api.delete(`/v1/users/${id}`);
     return res.data;
   },
+  sendAccountEmail: async (
+    id: string,
+    data?: { newPassword?: string }
+  ): Promise<ApiResponse<{ message: string; emailSent?: boolean }> & { emailSent?: boolean }> => {
+    const res = await api.post(`/v1/users/${id}/send-email`, data || {});
+    return res.data;
+  },
 };
 
 export const notificationsApi = {

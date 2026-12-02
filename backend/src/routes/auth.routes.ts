@@ -11,7 +11,7 @@ const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'mv-greentech-crm-secret-2024';
 
 const loginSchema = z.object({
-  email: z.string().email('Invalid email address'),
+  email: z.string().trim().email('Invalid email address'),
   password: z.string().min(1, 'Password is required'),
 });
 

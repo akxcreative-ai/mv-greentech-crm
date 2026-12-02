@@ -13,13 +13,31 @@ const validate_1 = require("../middleware/validate");
 const userStore_1 = require("../data/userStore");
 const email_service_1 = require("../lib/email.service");
 const escapeHtml = (str) => str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-async function sendWelcomeCredentialsEmail(params) {
+async function sendAccountAccessEmail(params) {
     try {
         const roleLabel = params.role.replace(/_/g, ' ');
         const fullName = escapeHtml(`${params.firstName} ${params.lastName}`.trim());
         const safeEmail = escapeHtml(params.email);
-        const safePass = escapeHtml(params.initialPassword);
+        const hasPassword = Boolean(params.initialPassword && params.initialPassword.trim().length >= 6);
+        const safePass = hasPassword ? escapeHtml(params.initialPassword.trim()) : '';
         const portalUrl = 'https://mvgreentechcrm.in/login';
+        const heading = params.isNewAccount
+            ? `Welcome to the Team, ${fullName}!`
+            : `CRM & ERP Account Details, ${fullName}`;
+        const introText = params.isNewAccount
+            ? 'Your official CRM &amp; ERP account has been created by the Administrator. You can now sign in and access the portal according to your assigned department permissions.'
+            : 'Your CRM &amp; ERP account email / profile details have been updated by the Administrator. Use the details below to sign in to the portal.';
+        const passwordRowHtml = hasPassword
+            ? `
+            <tr>
+              <td style="padding: 5px 0; color: #475569;">${params.isNewAccount ? 'Temporary Password:' : 'New Password:'}</td>
+              <td style="padding: 5px 0; font-family: 'Courier New', monospace; font-weight: 800; color: #0f172a;">${safePass}</td>
+            </tr>`
+            : `
+            <tr>
+              <td style="padding: 5px 0; color: #475569;">Password:</td>
+              <td style="padding: 5px 0; color: #334155;">Use your existing password (or click <strong>Forgot Password</strong> on login for Email OTP)</td>
+            </tr>`;
         const html = `
       <div style="font-family: Arial, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; padding: 28px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff;">
         <div style="text-align: center; border-bottom: 2px solid #064e3b; padding-bottom: 16px; margin-bottom: 22px;">
@@ -27,9 +45,9 @@ async function sendWelcomeCredentialsEmail(params) {
           <p style="color: #64748b; font-size: 12px; margin: 4px 0 0 0;">Enterprise CRM &amp; Supply Chain ERP Portal</p>
         </div>
 
-        <h3 style="color: #0f172a; margin: 0 0 10px 0; font-size: 17px;">Welcome to the Team, ${fullName}!</h3>
+        <h3 style="color: #0f172a; margin: 0 0 10px 0; font-size: 17px;">${heading}</h3>
         <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 20px 0;">
-          Your official CRM &amp; ERP account has been created by the Administrator. You can now sign in and access the portal according to your assigned department permissions.
+          ${introText}
         </p>
 
         <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 18px; margin: 0 0 22px 0;">
@@ -48,11 +66,7 @@ async function sendWelcomeCredentialsEmail(params) {
             <tr>
               <td style="padding: 5px 0; color: #475569;">Login Email:</td>
               <td style="padding: 5px 0; font-weight: 600;">${safeEmail}</td>
-            </tr>
-            <tr>
-              <td style="padding: 5px 0; color: #475569;">Temporary Password:</td>
-              <td style="padding: 5px 0; font-family: 'Courier New', monospace; font-weight: 800; color: #0f172a;">${safePass}</td>
-            </tr>
+            </tr>${passwordRowHtml}
           </table>
         </div>
 
@@ -64,7 +78,7 @@ async function sendWelcomeCredentialsEmail(params) {
 
         <div style="background-color: #f8fafc; border-radius: 10px; padding: 12px 14px; font-size: 12px; color: #475569; line-height: 1.55;">
           <p style="margin: 0 0 4px 0; font-weight: 700; color: #0f172a;">Important Security Note:</p>
-          <p style="margin: 0 0 4px 0;">• Please change your password after your first login from <strong>Settings &rarr; Security &amp; Password</strong> (or use <strong>Forgot Password</strong> anytime with Email OTP).</p>
+          <p style="margin: 0 0 4px 0;">• Please change your password after login from <strong>Settings &rarr; Security &amp; Password</strong> (or use <strong>Forgot Password</strong> anytime with Email OTP).</p>
           <p style="margin: 0;">• Do not share your login credentials with anyone.</p>
         </div>
 
@@ -73,17 +87,22 @@ async function sendWelcomeCredentialsEmail(params) {
         </p>
       </div>
     `;
-        const text = `Welcome to MV GREENTECH PVT LTD, ${params.firstName} ${params.lastName}!\n\nYour CRM & ERP account has been created.\nPortal URL: ${portalUrl}\nAssigned Role: ${roleLabel}\nLogin Email: ${params.email}\nTemporary Password: ${params.initialPassword}\n\nPlease change your password after first login from Settings -> Security & Password.`;
+        const passwordTextLine = hasPassword
+            ? `Password: ${params.initialPassword.trim()}\n`
+            : `Password: Use your existing password (or use Forgot Password via Email OTP on login)\n`;
+        const text = `MV GREENTECH PVT LTD - ${params.firstName} ${params.lastName}\n\nPortal URL: ${portalUrl}\nAssigned Role: ${roleLabel}\nLogin Email: ${params.email}\n${passwordTextLine}`;
         await (0, email_service_1.sendEmail)({
             to: params.email,
-            subject: 'Welcome to MV GREENTECH CRM & ERP — Your Login Credentials',
+            subject: params.isNewAccount
+                ? 'Welcome to MV GREENTECH CRM & ERP — Your Login Credentials'
+                : 'MV GREENTECH CRM & ERP — Your Account & Login Details',
             html,
             text,
         });
         return true;
     }
     catch (err) {
-        console.warn('[Welcome Email] Failed to dispatch welcome email:', err?.message || err);
+        console.warn('[Account Email] Failed to dispatch account email:', err?.message || err);
         return false;
     }
 }
@@ -102,22 +121,25 @@ const roleEnum = zod_1.z.enum([
     'DISPATCH',
 ]);
 const createUserSchema = zod_1.z.object({
-    email: zod_1.z.string().email(),
+    email: zod_1.z.string().trim().email('Valid email address is required'),
     password: zod_1.z.string().min(6, 'Password must be at least 6 characters'),
-    firstName: zod_1.z.string().min(1, 'First name is required'),
-    lastName: zod_1.z.string().min(1, 'Last name is required'),
+    firstName: zod_1.z.string().trim().min(1, 'First name is required'),
+    lastName: zod_1.z.string().trim().min(1, 'Last name is required'),
     phone: zod_1.z.string().optional().nullable(),
     role: roleEnum.default('SALESPERSON'),
     isActive: zod_1.z.boolean().default(true),
 });
 const updateUserSchema = zod_1.z.object({
-    email: zod_1.z.string().email().optional(),
+    email: zod_1.z.string().trim().email('Valid email address is required').optional(),
     password: zod_1.z.string().min(6, 'Password must be at least 6 characters').optional().or(zod_1.z.literal('')),
-    firstName: zod_1.z.string().min(1).optional(),
-    lastName: zod_1.z.string().min(1).optional(),
+    firstName: zod_1.z.string().trim().min(1).optional(),
+    lastName: zod_1.z.string().trim().min(1).optional(),
     phone: zod_1.z.string().optional().nullable(),
     role: roleEnum.optional(),
     isActive: zod_1.z.boolean().optional(),
+});
+const sendUserEmailSchema = zod_1.z.object({
+    newPassword: zod_1.z.string().trim().min(6, 'Password must be at least 6 characters').optional().or(zod_1.z.literal('')),
 });
 const userSelectFields = {
     id: true,
@@ -267,12 +289,13 @@ router.post('/', (0, auth_1.requireRole)('ADMINISTRATOR'), (0, validate_1.valida
         catch {
             // already exists in store
         }
-        const emailSent = await sendWelcomeCredentialsEmail({
+        const emailSent = await sendAccountAccessEmail({
             email: normEmail,
             firstName,
             lastName,
             role,
             initialPassword: password,
+            isNewAccount: true,
         });
         res.status(201).json({
             success: true,
@@ -348,7 +371,7 @@ router.put('/:id', (0, auth_1.requireRole)('ADMINISTRATOR'), (0, validate_1.vali
                 select: userSelectFields,
             });
             userStore_1.userStore.update(id, {
-                email,
+                email: dataToUpdate.email ?? email,
                 firstName,
                 lastName,
                 phone,
@@ -356,7 +379,11 @@ router.put('/:id', (0, auth_1.requireRole)('ADMINISTRATOR'), (0, validate_1.vali
                 isActive,
                 passwordPlain: password,
             });
-            res.json({ success: true, data: updatedUser });
+            res.json({
+                success: true,
+                data: updatedUser,
+                message: `Changes saved for ${updatedUser.firstName} ${updatedUser.lastName}.`,
+            });
             return;
         }
     }
@@ -364,7 +391,7 @@ router.put('/:id', (0, auth_1.requireRole)('ADMINISTRATOR'), (0, validate_1.vali
         // fallback
     }
     const updated = userStore_1.userStore.update(id, {
-        email,
+        email: email ? email.toLowerCase().trim() : undefined,
         firstName,
         lastName,
         phone,
@@ -373,10 +400,75 @@ router.put('/:id', (0, auth_1.requireRole)('ADMINISTRATOR'), (0, validate_1.vali
         passwordPlain: password,
     });
     if (updated) {
-        res.json({ success: true, data: updated });
+        res.json({
+            success: true,
+            data: updated,
+            message: `Changes saved for ${updated.firstName} ${updated.lastName}.`,
+        });
         return;
     }
     res.status(404).json({ success: false, error: 'User not found' });
+});
+// POST /:id/send-email - Send account details (and optional new password) to any saved user email (Admin only)
+router.post('/:id/send-email', (0, auth_1.requireRole)('ADMINISTRATOR'), (0, validate_1.validate)(sendUserEmailSchema), async (req, res, _next) => {
+    const { id } = req.params;
+    const rawNewPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+    let targetUser = null;
+    let inDatabase = false;
+    try {
+        const dbUser = await prisma_1.prisma.user.findUnique({ where: { id }, select: userSelectFields });
+        if (dbUser) {
+            targetUser = dbUser;
+            inDatabase = true;
+        }
+    }
+    catch {
+        // fall through to userStore
+    }
+    if (!targetUser) {
+        targetUser = userStore_1.userStore.getById(id) || null;
+    }
+    if (!targetUser) {
+        res.status(404).json({ success: false, error: 'User not found' });
+        return;
+    }
+    if (rawNewPassword.length >= 6) {
+        if (inDatabase) {
+            try {
+                const hashedPassword = await bcryptjs_1.default.hash(rawNewPassword, 10);
+                await prisma_1.prisma.user.update({
+                    where: { id },
+                    data: { password: hashedPassword },
+                });
+            }
+            catch (err) {
+                res.status(500).json({ success: false, error: err?.message || 'Failed to update password before sending email.' });
+                return;
+            }
+        }
+        userStore_1.userStore.update(id, { passwordPlain: rawNewPassword });
+    }
+    const emailSent = await sendAccountAccessEmail({
+        email: targetUser.email,
+        firstName: targetUser.firstName,
+        lastName: targetUser.lastName,
+        role: targetUser.role,
+        initialPassword: rawNewPassword.length >= 6 ? rawNewPassword : undefined,
+        isNewAccount: false,
+    });
+    if (emailSent) {
+        res.json({
+            success: true,
+            emailSent: true,
+            message: `Account email successfully sent to ${targetUser.email}.`,
+        });
+        return;
+    }
+    res.status(502).json({
+        success: false,
+        emailSent: false,
+        error: `Could not deliver email to ${targetUser.email}. Please verify the email address and try again.`,
+    });
 });
 // Toggle active/status handler
 const handleToggleActive = async (req, res, _next) => {

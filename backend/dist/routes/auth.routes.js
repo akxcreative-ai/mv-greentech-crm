@@ -47,7 +47,7 @@ const userStore_1 = require("../data/userStore");
 const router = (0, express_1.Router)();
 const JWT_SECRET = process.env.JWT_SECRET || 'mv-greentech-crm-secret-2024';
 const loginSchema = zod_1.z.object({
-    email: zod_1.z.string().email('Invalid email address'),
+    email: zod_1.z.string().trim().email('Invalid email address'),
     password: zod_1.z.string().min(1, 'Password is required'),
 });
 const changePasswordSchema = zod_1.z.object({
