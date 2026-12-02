@@ -35,7 +35,7 @@ const lineItemSchema = z.object({
 });
 
 const createQuotationSchema = z.object({
-  customerId: z.string().min(1, 'Customer ID is required'),
+  customerId: z.string().optional().nullable(),
   leadId: z.string().optional().nullable(),
   validityDate: z.string().or(z.date()),
   currency: z.string().optional().default('INR'),
@@ -46,6 +46,23 @@ const createQuotationSchema = z.object({
   status: quotationStatusEnum.optional().default('DRAFT'),
   items: z.array(lineItemSchema).min(1, 'At least one line item is required'),
 });
+
+function canAccessQuotation(
+  user: { id: string; role?: string } | undefined,
+  quotation: {
+    userId: string;
+    lead?: { accountOwnerId?: string | null; createdById?: string | null } | null;
+    customer?: { accountOwnerId?: string | null } | null;
+  }
+): boolean {
+  if (!user || user.role !== 'SALESPERSON') return true;
+  return (
+    quotation.userId === user.id ||
+    quotation.lead?.accountOwnerId === user.id ||
+    quotation.lead?.createdById === user.id ||
+    quotation.customer?.accountOwnerId === user.id
+  );
+}
 
 const updateQuotationSchema = z.object({
   customerId: z.string().optional(),
@@ -372,6 +389,7 @@ router.get('/:id/pdf', async (req: Request, res: Response, next: NextFunction): 
       where: { id },
       include: {
         customer: true,
+        lead: { select: { accountOwnerId: true, createdById: true } },
         user: { select: { firstName: true, lastName: true, email: true, phone: true } },
         items: {
           orderBy: { sortOrder: 'asc' },
@@ -384,7 +402,7 @@ router.get('/:id/pdf', async (req: Request, res: Response, next: NextFunction): 
       return;
     }
 
-    if (req.user?.role === 'SALESPERSON' && quotation.userId !== req.user.id) {
+    if (!canAccessQuotation(req.user, quotation)) {
       res.status(403).json({ success: false, error: 'Access forbidden: You do not have permission to download this quotation' });
       return;
     }
@@ -422,6 +440,7 @@ router.post('/:id/send-email', async (req: Request, res: Response, next: NextFun
             contacts: true,
           },
         },
+        lead: { select: { accountOwnerId: true, createdById: true } },
         user: { select: { firstName: true, lastName: true, email: true, phone: true } },
         items: {
           orderBy: { sortOrder: 'asc' },
@@ -434,7 +453,7 @@ router.post('/:id/send-email', async (req: Request, res: Response, next: NextFun
       return;
     }
 
-    if (req.user?.role === 'SALESPERSON' && quotation.userId !== req.user.id) {
+    if (!canAccessQuotation(req.user, quotation)) {
       res.status(403).json({ success: false, error: 'Access forbidden: You do not have permission to email this quotation' });
       return;
     }
@@ -583,7 +602,12 @@ router.get('/', async (req: Request, res: Response, next: NextFunction): Promise
     }
 
     if (req.user?.role === 'SALESPERSON') {
-      where.userId = req.user.id;
+      where.OR = [
+        { userId: req.user.id },
+        { lead: { accountOwnerId: req.user.id } },
+        { lead: { createdById: req.user.id } },
+        { customer: { accountOwnerId: req.user.id } },
+      ];
     } else {
       const targetUser = (userId || user) as string | undefined;
       if (targetUser) {
@@ -607,6 +631,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction): Promise
         where,
         include: {
           customer: { select: { id: true, name: true, city: true } },
+          lead: { select: { id: true, leadNumber: true, customerName: true } },
           user: { select: { id: true, firstName: true, lastName: true, email: true } },
           _count: { select: { items: true, orders: true } },
         },
@@ -641,7 +666,7 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction): Prom
       include: {
         customer: true,
         user: { select: { id: true, firstName: true, lastName: true, email: true } },
-        lead: { select: { id: true, leadNumber: true, customerName: true } },
+        lead: { select: { id: true, leadNumber: true, customerName: true, accountOwnerId: true, createdById: true } },
         items: {
           include: {
             item: { select: { id: true, itemCode: true, description: true } },
@@ -657,8 +682,8 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction): Prom
       return;
     }
 
-    // Role-based record authorization: Salesperson can only view their own quotations
-    if (req.user?.role === 'SALESPERSON' && quotation.userId !== req.user.id) {
+    // Role-based record authorization: Salesperson can view their own or their lead/customer's quotations
+    if (!canAccessQuotation(req.user, quotation)) {
       res.status(403).json({ success: false, error: 'Access forbidden: You do not have permission to view this quotation' });
       return;
     }
@@ -691,18 +716,99 @@ router.post(
         items,
       } = req.body;
 
+      if (!customerId && !leadId) {
+        res.status(400).json({ success: false, error: 'Please select a Customer or a Linked Lead' });
+        return;
+      }
+
       const quotationNumber = await generateQuotationNumber();
       const currentUserId = req.user!.id;
       const { processedItems, subtotal, taxAmount, discountAmount, totalAmount } = calculateTotals(items);
 
+      const linkedLead = leadId
+        ? await prisma.lead.findUnique({
+            where: { id: leadId },
+          })
+        : null;
+
+      let resolvedCustomerId = customerId || linkedLead?.customerId || null;
+      let resolvedCustomerOwnerId: string | null = null;
+
+      if (!resolvedCustomerId && linkedLead) {
+        let existingCustomer = await prisma.customer.findFirst({
+          where: { name: { equals: linkedLead.customerName.trim(), mode: 'insensitive' } },
+          select: { id: true, accountOwnerId: true },
+        });
+        if (!existingCustomer) {
+          const year = new Date().getFullYear();
+          const count = await prisma.customer.count();
+          const customerCode = `CUST-${year}-${String(count + 1).padStart(4, '0')}`;
+          existingCustomer = await prisma.customer.create({
+            data: {
+              customerCode,
+              name: linkedLead.customerName,
+              industry: linkedLead.industry,
+              customerType: linkedLead.manufacturerOrTrader || 'Direct Client',
+              address: linkedLead.address,
+              city: linkedLead.city,
+              state: linkedLead.state,
+              country: linkedLead.country || 'India',
+              postalCode: linkedLead.postalCode,
+              accountOwnerId: linkedLead.accountOwnerId || linkedLead.createdById || null,
+              notes: `Auto-linked from Lead ${linkedLead.leadNumber}`,
+              contacts: linkedLead.contactPerson
+                ? {
+                    create: {
+                      name: linkedLead.contactPerson,
+                      designation: linkedLead.designation || undefined,
+                      mobile: linkedLead.mobile || undefined,
+                      email: linkedLead.email || undefined,
+                      isPrimary: true,
+                    },
+                  }
+                : undefined,
+            },
+            select: { id: true, accountOwnerId: true },
+          });
+        }
+        resolvedCustomerId = existingCustomer.id;
+        resolvedCustomerOwnerId = existingCustomer.accountOwnerId;
+        await prisma.lead.update({
+          where: { id: linkedLead.id },
+          data: { customerId: resolvedCustomerId },
+        });
+      } else if (resolvedCustomerId) {
+        const cust = await prisma.customer.findUnique({
+          where: { id: resolvedCustomerId },
+          select: { accountOwnerId: true },
+        });
+        resolvedCustomerOwnerId = cust?.accountOwnerId || null;
+      }
+
+      if (!resolvedCustomerId) {
+        res.status(400).json({ success: false, error: 'Customer could not be resolved for this quotation' });
+        return;
+      }
+
+      const isDirectorOrAdmin = req.user?.role === 'DIRECTOR' || req.user?.role === 'ADMINISTRATOR';
+      const isCustomerSupport = req.user?.role === 'CUSTOMER_SUPPORT';
+      const salespersonOwnerId =
+        linkedLead?.accountOwnerId || linkedLead?.createdById || resolvedCustomerOwnerId || currentUserId;
+      const effectiveStatus =
+        isCustomerSupport && (status === 'SENT' || status === 'APPROVED')
+          ? 'PENDING_APPROVAL'
+          : status;
+      const effectiveApprovalStatus =
+        effectiveStatus === 'APPROVED' && isDirectorOrAdmin ? 'APPROVED' : 'PENDING';
+
       const quotation = await prisma.quotation.create({
         data: {
           quotationNumber,
-          customerId,
+          customerId: resolvedCustomerId,
           leadId: leadId || null,
-          userId: currentUserId,
-          preparedById: req.user?.role === 'CUSTOMER_SUPPORT' ? currentUserId : null,
-          approvalStatus: status === 'APPROVED' ? 'APPROVED' : 'PENDING',
+          userId: isCustomerSupport ? salespersonOwnerId : currentUserId,
+          preparedById: isCustomerSupport ? currentUserId : null,
+          approvalStatus: effectiveApprovalStatus,
           validityDate: new Date(validityDate),
           currency,
           subtotal,
@@ -713,7 +819,7 @@ router.post(
           deliveryTerms: deliveryTerms || null,
           notes: notes || null,
           specifications: specifications || null,
-          status,
+          status: effectiveStatus,
           items: {
             create: processedItems,
           },
@@ -724,12 +830,14 @@ router.post(
         },
       });
 
-      if (status === 'PENDING_APPROVAL' || req.user?.role === 'CUSTOMER_SUPPORT') {
+      if (effectiveStatus === 'PENDING_APPROVAL' || isCustomerSupport) {
         await notifyRoles(['DIRECTOR'], {
           title: 'Quotation Pending Director Approval',
-          message: `Quotation ${quotationNumber} prepared and waiting for Director approval.`,
+          message: `Quotation ${quotationNumber} for ${quotation.customer?.name || 'Customer'} prepared by ${req.user?.firstName || 'Customer Support'} and waiting for Director approval.`,
           type: 'QUOTATION_APPROVAL_REQUIRED',
-          metadata: { quotationId: quotation.id, quotationNumber },
+          metadata: { quotationId: quotation.id, quotationNumber, leadId: leadId || null },
+          sendEmailAlert: true,
+          actionUrl: `https://mvgreentechcrm.in/quotations/${quotation.id}`,
         });
       }
 
@@ -773,7 +881,11 @@ router.put(
       const { id } = req.params;
       const existing = await prisma.quotation.findUnique({
         where: { id },
-        include: { items: true },
+        include: {
+          items: true,
+          lead: { select: { accountOwnerId: true, createdById: true } },
+          customer: { select: { accountOwnerId: true } },
+        },
       });
 
       if (!existing) {
@@ -781,7 +893,7 @@ router.put(
         return;
       }
 
-      if (req.user?.role === 'SALESPERSON' && existing.userId !== req.user.id) {
+      if (!canAccessQuotation(req.user, existing)) {
         res.status(403).json({ success: false, error: 'Access forbidden: You do not have permission to update this quotation' });
         return;
       }
@@ -869,7 +981,13 @@ router.put(
       const { id } = req.params;
       const { status, lostReason } = req.body;
 
-      const quotation = await prisma.quotation.findUnique({ where: { id } });
+      const quotation = await prisma.quotation.findUnique({
+        where: { id },
+        include: {
+          customer: { select: { name: true, accountOwnerId: true } },
+          lead: { select: { accountOwnerId: true, createdById: true } },
+        },
+      });
       if (!quotation) {
         res.status(404).json({ success: false, error: 'Quotation not found' });
         return;
@@ -881,7 +999,7 @@ router.put(
           res.status(403).json({ success: false, error: 'Access forbidden: Only Director or Sales Head can approve quotations' });
           return;
         }
-        if (req.user?.role === 'SALESPERSON' && quotation.userId !== req.user.id) {
+        if (!canAccessQuotation(req.user, quotation)) {
           res.status(403).json({ success: false, error: 'Access forbidden: You do not have permission to alter this quotation' });
           return;
         }
@@ -899,9 +1017,11 @@ router.put(
       if (status === 'PENDING_APPROVAL') {
         await notifyRoles(['DIRECTOR'], {
           title: 'Quotation Submitted for Approval',
-          message: `Quotation ${quotation.quotationNumber} requires Director approval.`,
+          message: `Quotation ${quotation.quotationNumber} (${quotation.customer?.name || 'Customer'}) submitted by ${req.user?.firstName || 'Team'} and requires Director approval.`,
           type: 'QUOTATION_APPROVAL_REQUIRED',
           metadata: { quotationId: id, quotationNumber: quotation.quotationNumber },
+          sendEmailAlert: true,
+          actionUrl: `https://mvgreentechcrm.in/quotations/${id}`,
         });
       }
 
@@ -940,7 +1060,13 @@ router.put(
         return;
       }
 
-      const quotation = await prisma.quotation.findUnique({ where: { id } });
+      const quotation = await prisma.quotation.findUnique({
+        where: { id },
+        include: {
+          customer: { select: { name: true, accountOwnerId: true } },
+          lead: { select: { accountOwnerId: true, createdById: true, leadNumber: true } },
+        },
+      });
       if (!quotation) {
         res.status(404).json({ success: false, error: 'Quotation not found' });
         return;
@@ -966,11 +1092,24 @@ router.put(
         actedById: req.user!.id,
       });
 
-      await notifyUsers([quotation.userId, quotation.preparedById], {
+      const notifyTargets = [
+        quotation.userId,
+        quotation.preparedById,
+        quotation.lead?.accountOwnerId,
+        quotation.lead?.createdById,
+        quotation.customer?.accountOwnerId,
+      ];
+
+      await notifyUsers(notifyTargets, {
         title: `Quotation ${action.replace(/_/g, ' ')}`,
-        message: `Quotation ${quotation.quotationNumber} was ${action.toLowerCase().replace(/_/g, ' ')}.${remarks ? ` Remarks: ${remarks}` : ''}`,
+        message:
+          action === 'APPROVED'
+            ? `Quotation ${quotation.quotationNumber} for ${quotation.customer?.name || 'Customer'} has been approved by Director. You can now send it to the customer and upload Customer Offer / PO.`
+            : `Quotation ${quotation.quotationNumber} was ${action.toLowerCase().replace(/_/g, ' ')}.${remarks ? ` Remarks: ${remarks}` : ''}`,
         type: action === 'APPROVED' ? 'QUOTATION_APPROVED' : 'QUOTATION_REJECTED',
         metadata: { quotationId: id, quotationNumber: quotation.quotationNumber },
+        sendEmailAlert: true,
+        actionUrl: `https://mvgreentechcrm.in/quotations/${id}`,
       });
 
       res.json({ success: true, data: updated, message: `Quotation ${quotation.quotationNumber} ${action.toLowerCase()}` });
@@ -1007,7 +1146,7 @@ async function createSalesOrderFromQuotation(
     return { statusCode: 404, error: 'Quotation not found' };
   }
 
-  if (userRole === 'SALESPERSON' && quotation.userId !== currentUserId && quotation.lead?.accountOwnerId !== currentUserId) {
+  if (!canAccessQuotation({ id: currentUserId, role: userRole }, quotation)) {
     return { statusCode: 403, error: 'Access forbidden: You cannot convert quotations not belonging to you' };
   }
 
@@ -1108,9 +1247,11 @@ async function createSalesOrderFromQuotation(
 
   await notifyRoles(['DIRECTOR'], {
     title: 'Sales Order Pending Approval',
-    message: `Sales Order ${order.orderNumber} auto-generated from Quotation ${quotation.quotationNumber} (${quotation.customer.name}) and awaits your approval.`,
+    message: `Sales Order ${order.orderNumber} auto-generated from Quotation ${quotation.quotationNumber} (${quotation.customer.name}) with Customer PO/Offer and awaits your approval.`,
     type: 'SALES_ORDER_PENDING_APPROVAL',
     metadata: { orderId: order.id, orderNumber: order.orderNumber, quotationId: quotation.id },
+    sendEmailAlert: true,
+    actionUrl: `https://mvgreentechcrm.in/orders`,
   });
 
   return { statusCode: 201, data: order };

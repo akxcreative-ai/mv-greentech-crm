@@ -373,9 +373,11 @@ router.post('/', (0, validate_1.validate)(createLeadSchema), async (req, res, ne
         if (!isAutoApproved) {
             await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], {
                 title: 'Lead Approval Required',
-                message: `New Lead ${leadNumber} (${lead.customerName}) created and waiting for Director approval.`,
+                message: `New Lead ${leadNumber} (${lead.customerName}) created by ${req.user?.firstName || 'Salesperson'} and waiting for Director approval.`,
                 type: 'LEAD_APPROVAL_REQUIRED',
                 metadata: { leadId: lead.id, leadNumber },
+                sendEmailAlert: true,
+                actionUrl: `https://mvgreentechcrm.in/leads/${lead.id}`,
             });
         }
         // Log lead creation activity
@@ -641,16 +643,20 @@ router.put('/:id/approval', (0, auth_1.requireRole)('DIRECTOR', 'ADMINISTRATOR')
         });
         await (0, erp_helpers_1.notifyUsers)([lead.accountOwnerId, lead.createdById], {
             title: `Lead ${action.replace(/_/g, ' ')}`,
-            message: `Lead ${lead.leadNumber} (${lead.customerName}) was ${action.toLowerCase().replace(/_/g, ' ')} by Director.`,
+            message: `Lead ${lead.leadNumber} (${lead.customerName}) was ${action.toLowerCase().replace(/_/g, ' ')} by Director.${remarks ? ` Remarks: ${remarks}` : ''}`,
             type: action === 'APPROVED' ? 'LEAD_APPROVED' : 'LEAD_REJECTED',
             metadata: { leadId: id, leadNumber: lead.leadNumber },
+            sendEmailAlert: true,
+            actionUrl: `https://mvgreentechcrm.in/leads/${id}`,
         });
         if (action === 'APPROVED') {
             await (0, erp_helpers_1.notifyRoles)(['CUSTOMER_SUPPORT'], {
-                title: 'Approved Lead Ready for Quotation',
-                message: `Lead ${lead.leadNumber} (${lead.customerName}) is approved and ready for quotation preparation.`,
+                title: 'Quotation Request: Approved Lead Ready',
+                message: `Lead ${lead.leadNumber} (${lead.customerName}) has been approved by Director and is ready for Quotation preparation.`,
                 type: 'QUOTATION_REQUEST',
-                metadata: { leadId: id, leadNumber: lead.leadNumber },
+                metadata: { leadId: id, leadNumber: lead.leadNumber, customerId: lead.customerId },
+                sendEmailAlert: true,
+                actionUrl: `https://mvgreentechcrm.in/quotations/create?leadId=${id}&customerId=${lead.customerId || ''}`,
             });
         }
         res.json({ success: true, data: updated, message: `Lead ${lead.leadNumber} ${action.toLowerCase()}` });

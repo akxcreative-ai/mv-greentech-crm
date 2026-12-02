@@ -247,12 +247,30 @@ export const QuotationDetailPage: React.FC = () => {
                 leftIcon={<ShoppingCart className="w-4 h-4" />}
                 onClick={() => setIsAcceptModalOpen(true)}
               >
-                Customer Accepted &amp; Create Sales Order
+                Upload Customer Offer / PO &amp; Order
               </Button>
             </>
           )}
         </div>
       </div>
+
+      {/* Director Approval Workflow Status Banner */}
+      {quotation.status === 'PENDING_APPROVAL' && (
+        <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 text-xs flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 shrink-0 text-amber-300" />
+          <span>
+            <strong>Pending Director Approval:</strong> Director has been notified via CRM &amp; Email. Once approved, the Salesperson will be notified to send the quotation &amp; upload customer offer/PO.
+          </span>
+        </div>
+      )}
+      {(quotation.status === 'APPROVED' || quotation.approvalStatus === 'APPROVED') && quotation.status !== 'CONVERTED' && (
+        <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-xs flex items-center gap-2.5">
+          <CheckCircle className="w-4 h-4 shrink-0 text-emerald-300" />
+          <span>
+            <strong>Director Approved:</strong> Ready to email to <strong>{quotation.customer?.name}</strong> and click <strong>Upload Customer Offer / PO &amp; Order</strong> once customer accepts.
+          </span>
+        </div>
+      )}
 
       {/* Overview Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -522,7 +540,9 @@ export const QuotationDetailPage: React.FC = () => {
             onChange={(e) => setAcceptanceNotes(e.target.value)}
           />
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Attach Customer PO / Email Proof (PDF/Image)</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Upload Customer Signed Offer / PO Proof (PDF / Image) — {quotation.customer?.name}
+            </label>
             <input
               type="file"
               accept="image/*,application/pdf"

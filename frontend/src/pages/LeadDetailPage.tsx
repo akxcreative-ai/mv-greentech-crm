@@ -40,6 +40,7 @@ export const LeadDetailPage: React.FC = () => {
   const [followUpDate, setFollowUpDate] = useState('');
   const [followUpType, setFollowUpType] = useState('Phone Call');
   const [followUpNotes, setFollowUpNotes] = useState('');
+  const [approvalBanner, setApprovalBanner] = useState<string | null>(null);
 
   // Fetch lead details
   const { data: leadResponse, isLoading } = useQuery({
@@ -78,9 +79,15 @@ export const LeadDetailPage: React.FC = () => {
   const approveMutation = useMutation({
     mutationFn: ({ action, remarks }: { action: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'; remarks?: string }) =>
       leadsApi.approve(id!, { action, remarks }),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
       queryClient.invalidateQueries({ queryKey: ['lead', id] });
       queryClient.invalidateQueries({ queryKey: ['leads'] });
+      if (vars.action === 'APPROVED') {
+        setApprovalBanner('Lead approved! Quotation request automatically sent to Customer Support & Salesperson notified (CRM + Email).');
+      } else {
+        setApprovalBanner(`Lead marked as ${vars.action.toLowerCase()}. Salesperson has been notified.`);
+      }
+      setTimeout(() => setApprovalBanner(null), 8000);
     },
     onError: (err: any) => alert(err.response?.data?.error || 'Failed to update lead approval'),
   });
@@ -187,6 +194,15 @@ export const LeadDetailPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {approvalBanner && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-medium flex items-center justify-between">
+          <span>✔ {approvalBanner}</span>
+          <button onClick={() => setApprovalBanner(null)} className="underline text-emerald-700 cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex border-b border-white/10 space-x-6 text-sm">

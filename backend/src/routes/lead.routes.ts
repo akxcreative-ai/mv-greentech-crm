@@ -430,9 +430,11 @@ router.post(
       if (!isAutoApproved) {
         await notifyRoles(['DIRECTOR'], {
           title: 'Lead Approval Required',
-          message: `New Lead ${leadNumber} (${lead.customerName}) created and waiting for Director approval.`,
+          message: `New Lead ${leadNumber} (${lead.customerName}) created by ${req.user?.firstName || 'Salesperson'} and waiting for Director approval.`,
           type: 'LEAD_APPROVAL_REQUIRED',
           metadata: { leadId: lead.id, leadNumber },
+          sendEmailAlert: true,
+          actionUrl: `https://mvgreentechcrm.in/leads/${lead.id}`,
         });
       }
 
@@ -747,17 +749,21 @@ router.put(
 
       await notifyUsers([lead.accountOwnerId, lead.createdById], {
         title: `Lead ${action.replace(/_/g, ' ')}`,
-        message: `Lead ${lead.leadNumber} (${lead.customerName}) was ${action.toLowerCase().replace(/_/g, ' ')} by Director.`,
+        message: `Lead ${lead.leadNumber} (${lead.customerName}) was ${action.toLowerCase().replace(/_/g, ' ')} by Director.${remarks ? ` Remarks: ${remarks}` : ''}`,
         type: action === 'APPROVED' ? 'LEAD_APPROVED' : 'LEAD_REJECTED',
         metadata: { leadId: id, leadNumber: lead.leadNumber },
+        sendEmailAlert: true,
+        actionUrl: `https://mvgreentechcrm.in/leads/${id}`,
       });
 
       if (action === 'APPROVED') {
         await notifyRoles(['CUSTOMER_SUPPORT'], {
-          title: 'Approved Lead Ready for Quotation',
-          message: `Lead ${lead.leadNumber} (${lead.customerName}) is approved and ready for quotation preparation.`,
+          title: 'Quotation Request: Approved Lead Ready',
+          message: `Lead ${lead.leadNumber} (${lead.customerName}) has been approved by Director and is ready for Quotation preparation.`,
           type: 'QUOTATION_REQUEST',
-          metadata: { leadId: id, leadNumber: lead.leadNumber },
+          metadata: { leadId: id, leadNumber: lead.leadNumber, customerId: lead.customerId },
+          sendEmailAlert: true,
+          actionUrl: `https://mvgreentechcrm.in/quotations/create?leadId=${id}&customerId=${lead.customerId || ''}`,
         });
       }
 

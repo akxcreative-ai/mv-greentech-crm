@@ -10,6 +10,7 @@ import {
   Send,
 } from 'lucide-react';
 import { quotationsApi, customersApi, leadsApi, itemsApi, settingsApi } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
 import type { QuotationItem, QuotationStatus } from '../lib/types';
 import { GlassCard } from '../components/ui/GlassCard';
 import { Button } from '../components/ui/Button';
@@ -32,6 +33,8 @@ export const CreateQuotationPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const isDirectorOrAdmin = user?.role === 'DIRECTOR' || user?.role === 'ADMINISTRATOR';
 
   const prefillLeadId = searchParams.get('leadId') || '';
   const prefillCustomerId = searchParams.get('customerId') || '';
@@ -92,6 +95,15 @@ export const CreateQuotationPage: React.FC = () => {
     queryKey: ['settings-all'],
     queryFn: () => settingsApi.getAll(),
   });
+
+  useEffect(() => {
+    if (prefillLeadId && leadsResponse?.data && !customerId) {
+      const matchedLead = leadsResponse.data.find((l) => l.id === prefillLeadId);
+      if (matchedLead?.customerId) {
+        setCustomerId(matchedLead.customerId);
+      }
+    }
+  }, [prefillLeadId, leadsResponse, customerId]);
 
   useEffect(() => {
     if (settingsResponse) {
@@ -295,14 +307,14 @@ export const CreateQuotationPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             variant="secondary"
             size="sm"
             leftIcon={<Save className="w-4 h-4" />}
             isLoading={createMutation.isPending}
             onClick={() => createMutation.mutate('DRAFT')}
-            disabled={!customerId}
+            disabled={!customerId && !leadId}
           >
             Save as Draft
           </Button>
@@ -311,11 +323,23 @@ export const CreateQuotationPage: React.FC = () => {
             size="sm"
             leftIcon={<Send className="w-4 h-4" />}
             isLoading={createMutation.isPending}
-            onClick={() => createMutation.mutate('SENT')}
-            disabled={!customerId}
+            onClick={() => createMutation.mutate('PENDING_APPROVAL')}
+            disabled={!customerId && !leadId}
           >
-            Issue Quotation
+            Submit for Director Approval
           </Button>
+          {isDirectorOrAdmin && (
+            <Button
+              variant="success"
+              size="sm"
+              leftIcon={<Send className="w-4 h-4" />}
+              isLoading={createMutation.isPending}
+              onClick={() => createMutation.mutate('APPROVED')}
+              disabled={!customerId && !leadId}
+            >
+              Approve &amp; Issue
+            </Button>
+          )}
         </div>
       </div>
 
@@ -339,12 +363,13 @@ export const CreateQuotationPage: React.FC = () => {
             <Select
               value={customerId}
               onChange={(e) => setCustomerId(e.target.value)}
-              required
             >
               <option value="">
-                {customersResponse?.data && customersResponse.data.length > 0
-                  ? 'Select Customer...'
-                  : '⚠️ No customers yet — Click + New Customer'}
+                {leadId
+                  ? 'Auto-create / link from Lead'
+                  : customersResponse?.data && customersResponse.data.length > 0
+                    ? 'Select Customer...'
+                    : 'No customers yet — Click + New Customer'}
               </option>
               {customersResponse?.data?.map((c) => (
                 <option key={c.id} value={c.id}>
