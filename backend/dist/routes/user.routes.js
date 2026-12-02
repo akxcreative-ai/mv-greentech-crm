@@ -11,6 +11,82 @@ const prisma_1 = require("../lib/prisma");
 const auth_1 = require("../middleware/auth");
 const validate_1 = require("../middleware/validate");
 const userStore_1 = require("../data/userStore");
+const email_service_1 = require("../lib/email.service");
+const escapeHtml = (str) => str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+async function sendWelcomeCredentialsEmail(params) {
+    try {
+        const roleLabel = params.role.replace(/_/g, ' ');
+        const fullName = escapeHtml(`${params.firstName} ${params.lastName}`.trim());
+        const safeEmail = escapeHtml(params.email);
+        const safePass = escapeHtml(params.initialPassword);
+        const portalUrl = 'https://mvgreentechcrm.in/login';
+        const html = `
+      <div style="font-family: Arial, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; padding: 28px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff;">
+        <div style="text-align: center; border-bottom: 2px solid #064e3b; padding-bottom: 16px; margin-bottom: 22px;">
+          <h2 style="color: #064e3b; margin: 0; font-size: 20px;">MV GREENTECH PVT LTD</h2>
+          <p style="color: #64748b; font-size: 12px; margin: 4px 0 0 0;">Enterprise CRM &amp; Supply Chain ERP Portal</p>
+        </div>
+
+        <h3 style="color: #0f172a; margin: 0 0 10px 0; font-size: 17px;">Welcome to the Team, ${fullName}!</h3>
+        <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 20px 0;">
+          Your official CRM &amp; ERP account has been created by the Administrator. You can now sign in and access the portal according to your assigned department permissions.
+        </p>
+
+        <div style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 18px; margin: 0 0 22px 0;">
+          <p style="margin: 0 0 10px 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #047857;">
+            Your Account &amp; Login Details
+          </p>
+          <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #1e293b;">
+            <tr>
+              <td style="padding: 5px 0; color: #475569; width: 140px;">Portal URL:</td>
+              <td style="padding: 5px 0; font-weight: 600;"><a href="${portalUrl}" style="color: #064e3b;">${portalUrl}</a></td>
+            </tr>
+            <tr>
+              <td style="padding: 5px 0; color: #475569;">Assigned Role:</td>
+              <td style="padding: 5px 0; font-weight: 700; color: #064e3b;">${escapeHtml(roleLabel)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 5px 0; color: #475569;">Login Email:</td>
+              <td style="padding: 5px 0; font-weight: 600;">${safeEmail}</td>
+            </tr>
+            <tr>
+              <td style="padding: 5px 0; color: #475569;">Temporary Password:</td>
+              <td style="padding: 5px 0; font-family: 'Courier New', monospace; font-weight: 800; color: #0f172a;">${safePass}</td>
+            </tr>
+          </table>
+        </div>
+
+        <div style="text-align: center; margin: 0 0 22px 0;">
+          <a href="${portalUrl}" style="display: inline-block; background-color: #059669; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 26px; border-radius: 10px;">
+            Sign In to CRM Portal
+          </a>
+        </div>
+
+        <div style="background-color: #f8fafc; border-radius: 10px; padding: 12px 14px; font-size: 12px; color: #475569; line-height: 1.55;">
+          <p style="margin: 0 0 4px 0; font-weight: 700; color: #0f172a;">Important Security Note:</p>
+          <p style="margin: 0 0 4px 0;">• Please change your password after your first login from <strong>Settings &rarr; Security &amp; Password</strong> (or use <strong>Forgot Password</strong> anytime with Email OTP).</p>
+          <p style="margin: 0;">• Do not share your login credentials with anyone.</p>
+        </div>
+
+        <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 22px 0 0 0; border-top: 1px solid #f1f5f9; padding-top: 14px;">
+          Regards,<br/><strong>MV GREENTECH PVT LTD — IT &amp; Operations</strong>
+        </p>
+      </div>
+    `;
+        const text = `Welcome to MV GREENTECH PVT LTD, ${params.firstName} ${params.lastName}!\n\nYour CRM & ERP account has been created.\nPortal URL: ${portalUrl}\nAssigned Role: ${roleLabel}\nLogin Email: ${params.email}\nTemporary Password: ${params.initialPassword}\n\nPlease change your password after first login from Settings -> Security & Password.`;
+        await (0, email_service_1.sendEmail)({
+            to: params.email,
+            subject: 'Welcome to MV GREENTECH CRM & ERP — Your Login Credentials',
+            html,
+            text,
+        });
+        return true;
+    }
+    catch (err) {
+        console.warn('[Welcome Email] Failed to dispatch welcome email:', err?.message || err);
+        return false;
+    }
+}
 const router = (0, express_1.Router)();
 // Allow ADMINISTRATOR, DIRECTOR, and SALES_HEAD to access user routes
 router.use(auth_1.verifyToken, (0, auth_1.requireRole)('ADMINISTRATOR', 'DIRECTOR', 'SALES_HEAD'));
@@ -191,9 +267,20 @@ router.post('/', (0, auth_1.requireRole)('ADMINISTRATOR'), (0, validate_1.valida
         catch {
             // already exists in store
         }
+        const emailSent = await sendWelcomeCredentialsEmail({
+            email: normEmail,
+            firstName,
+            lastName,
+            role,
+            initialPassword: password,
+        });
         res.status(201).json({
             success: true,
             data: user,
+            emailSent,
+            message: emailSent
+                ? `Account created and login credentials emailed to ${normEmail}.`
+                : `Account created for ${normEmail} (welcome email delivery pending).`,
         });
     }
     catch {

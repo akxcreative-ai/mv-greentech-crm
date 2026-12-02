@@ -46,6 +46,7 @@ export const UserManagementPage: React.FC = () => {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const { data: usersResponse, isLoading } = useQuery({
     queryKey: ['users', { page, limit, search }],
@@ -101,10 +102,14 @@ export const UserManagementPage: React.FC = () => {
       }
       return usersApi.create(data);
     },
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
       setIsModalOpen(false);
       setFormError(null);
+      if (res?.message) {
+        setStatusNotice(res.message);
+        setTimeout(() => setStatusNotice(null), 7000);
+      }
     },
     onError: (err: any) => {
       const msg = err.response?.data?.error || err.message || 'Failed to save user. Please verify all fields.';
@@ -261,6 +266,15 @@ export const UserManagementPage: React.FC = () => {
           Add New User
         </Button>
       </div>
+
+      {statusNotice && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-900 font-medium flex justify-between items-center">
+          <span>✔ {statusNotice}</span>
+          <button onClick={() => setStatusNotice(null)} className="text-emerald-700 underline cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Search Bar */}
       <GlassCard padding={false} className="p-4">
