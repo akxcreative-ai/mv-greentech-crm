@@ -12,6 +12,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { quotationsApi } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
 import type { QuotationStatus } from '../lib/types';
 import { GlassCard } from '../components/ui/GlassCard';
 import { Button } from '../components/ui/Button';
@@ -23,9 +24,19 @@ export const QuotationDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const isDirector = ['DIRECTOR', 'ADMINISTRATOR', 'SALES_HEAD'].includes(user?.role || '');
 
   const [isLostModalOpen, setIsLostModalOpen] = useState(false);
   const [lostReason, setLostReason] = useState('');
+
+  // Customer Acceptance -> Auto Sales Order Modal
+  const [isAcceptModalOpen, setIsAcceptModalOpen] = useState(false);
+  const [customerPoNumber, setCustomerPoNumber] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState('');
+  const [packingInstructions, setPackingInstructions] = useState('');
+  const [specialInstructions, setSpecialInstructions] = useState('');
+  const [acceptanceNotes, setAcceptanceNotes] = useState('');
 
   // Email state
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
@@ -84,16 +95,37 @@ export const QuotationDetailPage: React.FC = () => {
     },
   });
 
-  // Convert to order mutation
-  const convertToOrderMutation = useMutation({
-    mutationFn: () => quotationsApi.convertToOrder(id!),
+  // Director Approval mutation
+  const approveQuotationMutation = useMutation({
+    mutationFn: ({ action, remarks }: { action: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'; remarks?: string }) =>
+      quotationsApi.approve(id!, { action, remarks }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['quotation', id] });
+      queryClient.invalidateQueries({ queryKey: ['quotations'] });
+    },
+    onError: (err: any) => alert(err.response?.data?.error || 'Failed to update approval'),
+  });
+
+  // Customer Acceptance -> Auto-Generate Sales Order
+  const customerAcceptMutation = useMutation({
+    mutationFn: () =>
+      quotationsApi.customerAccept(id!, {
+        customerPoNumber: customerPoNumber || undefined,
+        deliveryDate: deliveryDate || undefined,
+        packingInstructions: packingInstructions || undefined,
+        specialInstructions: specialInstructions || undefined,
+        notes: acceptanceNotes || undefined,
+      }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['quotation', id] });
       queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['erp-dashboard'] });
+      setIsAcceptModalOpen(false);
       if (res.data?.id) {
         navigate('/orders');
       }
     },
+    onError: (err: any) => alert(err.response?.data?.error || 'Failed to generate Sales Order'),
   });
 
   const handleDownloadPdf = async () => {
@@ -177,6 +209,28 @@ export const QuotationDetailPage: React.FC = () => {
 
           {quotation.status !== 'CONVERTED' && quotation.status !== 'LOST' && (
             <>
+              {(quotation.status === 'DRAFT' || quotation.status === 'NEGOTIATION') && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => updateStatusMutation.mutate({ status: 'PENDING_APPROVAL' })}
+                >
+                  Submit for Approval
+                </Button>
+              )}
+
+              {isDirector && quotation.status !== 'APPROVED' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<CheckCircle className="w-4 h-4" />}
+                  isLoading={approveQuotationMutation.isPending}
+                  onClick={() => approveQuotationMutation.mutate({ action: 'APPROVED' })}
+                >
+                  Approve Quotation
+                </Button>
+              )}
+
               <Button
                 variant="danger"
                 size="sm"
@@ -189,14 +243,9 @@ export const QuotationDetailPage: React.FC = () => {
                 variant="success"
                 size="sm"
                 leftIcon={<ShoppingCart className="w-4 h-4" />}
-                isLoading={convertToOrderMutation.isPending}
-                onClick={() => {
-                  if (window.confirm('Convert this quotation into a Confirmed Order?')) {
-                    convertToOrderMutation.mutate();
-                  }
-                }}
+                onClick={() => setIsAcceptModalOpen(true)}
               >
-                Convert to Order
+                Customer Accepted &amp; Create Sales Order
               </Button>
             </>
           )}
@@ -425,6 +474,63 @@ export const QuotationDetailPage: React.FC = () => {
               onClick={() => sendEmailMutation.mutate()}
             >
               Send PDF Email
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Customer Acceptance -> Auto-Generate ERP Sales Order Modal */}
+      <Modal
+        isOpen={isAcceptModalOpen}
+        onClose={() => setIsAcceptModalOpen(false)}
+        title="Record Customer Acceptance & Generate Sales Order"
+        subtitle={`Quotation ${quotation.quotationNumber} — ${quotation.customer?.name || ''}`}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Customer PO Number"
+              placeholder="e.g. PO-CUST-2026-105"
+              value={customerPoNumber}
+              onChange={(e) => setCustomerPoNumber(e.target.value)}
+            />
+            <Input
+              label="Requested Delivery Date"
+              type="date"
+              value={deliveryDate}
+              onChange={(e) => setDeliveryDate(e.target.value)}
+            />
+          </div>
+          <Input
+            label="Packing Instructions (Optional)"
+            placeholder="e.g. Export wooden crate with anti-static wrap"
+            value={packingInstructions}
+            onChange={(e) => setPackingInstructions(e.target.value)}
+          />
+          <Input
+            label="Special Production / Calibration Instructions (Optional)"
+            placeholder="e.g. 24V DC calibrated, test certificate required"
+            value={specialInstructions}
+            onChange={(e) => setSpecialInstructions(e.target.value)}
+          />
+          <Input
+            label="Customer Confirmation / Acceptance Notes"
+            placeholder="e.g. PO confirmation received via email"
+            value={acceptanceNotes}
+            onChange={(e) => setAcceptanceNotes(e.target.value)}
+          />
+
+          <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+            <Button variant="secondary" onClick={() => setIsAcceptModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="success"
+              leftIcon={<ShoppingCart className="w-4 h-4" />}
+              isLoading={customerAcceptMutation.isPending}
+              onClick={() => customerAcceptMutation.mutate()}
+            >
+              Confirm Acceptance &amp; Generate Sales Order
             </Button>
           </div>
         </div>

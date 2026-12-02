@@ -111,6 +111,10 @@ export const leadsApi = {
     const res = await api.post(`/v1/leads/${id}/convert-to-customer`, data);
     return res.data;
   },
+  approve: async (id: string, data: { action: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'; remarks?: string }): Promise<ApiResponse<Lead>> => {
+    const res = await api.put(`/v1/leads/${id}/approval`, data);
+    return res.data;
+  },
 };
 
 export const customersApi = {
@@ -267,8 +271,26 @@ export const quotationsApi = {
     const res = await api.post(`/v1/quotations/${id}/send-email`, data);
     return res.data;
   },
-  convertToOrder: async (id: string): Promise<ApiResponse<Order>> => {
-    const res = await api.post(`/v1/quotations/${id}/convert-order`);
+  approve: async (id: string, data: { action: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'; remarks?: string }): Promise<ApiResponse<Quotation>> => {
+    const res = await api.put(`/v1/quotations/${id}/approval`, data);
+    return res.data;
+  },
+  customerAccept: async (
+    id: string,
+    data: {
+      customerPoNumber?: string;
+      deliveryDate?: string;
+      packingInstructions?: string;
+      specialInstructions?: string;
+      acceptanceProofUrl?: string;
+      notes?: string;
+    }
+  ): Promise<ApiResponse<Order>> => {
+    const res = await api.post(`/v1/quotations/${id}/customer-accept`, data);
+    return res.data;
+  },
+  convertToOrder: async (id: string, data?: Record<string, unknown>): Promise<ApiResponse<Order>> => {
+    const res = await api.post(`/v1/quotations/${id}/convert-to-order`, data);
     return res.data;
   },
 };
@@ -288,6 +310,10 @@ export const ordersApi = {
   },
   updateStatus: async (id: string, status: string): Promise<ApiResponse<Order>> => {
     const res = await api.put(`/v1/orders/${id}/status`, { status });
+    return res.data;
+  },
+  approve: async (id: string, data: { action: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'; remarks?: string }): Promise<ApiResponse<Order>> => {
+    const res = await api.put(`/v1/orders/${id}/approval`, data);
     return res.data;
   },
 };
@@ -584,5 +610,153 @@ export const trainingApi = {
       throw new Error(`Failed to load document: ${response.statusText}`);
     }
     return response.blob();
+  },
+};
+
+export const erpApi = {
+  getDashboard: async (): Promise<ApiResponse<any>> => {
+    const res = await api.get('/v1/erp/dashboard');
+    return res.data;
+  },
+  // Inventory & BOM
+  listInventory: async (params?: Record<string, unknown>): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/inventory', { params });
+    return res.data;
+  },
+  adjustStock: async (data: {
+    itemId: string;
+    type: 'OPENING' | 'ADJUSTMENT';
+    quantity: number;
+    minStockLevel?: number;
+    remarks?: string;
+  }): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/inventory/adjust', data);
+    return res.data;
+  },
+  getInventoryTransactions: async (itemId: string): Promise<ApiResponse<any>> => {
+    const res = await api.get(`/v1/erp/inventory/${itemId}/transactions`);
+    return res.data;
+  },
+  listBom: async (finishedItemId?: string): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/bom', { params: finishedItemId ? { finishedItemId } : undefined });
+    return res.data;
+  },
+  saveBomLine: async (data: {
+    finishedItemId: string;
+    componentItemId: string;
+    requiredQty: number;
+    unit?: string;
+    wastagePercent?: number;
+    version?: string;
+  }): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/bom', data);
+    return res.data;
+  },
+  deleteBomLine: async (id: string): Promise<ApiResponse<void>> => {
+    const res = await api.delete(`/v1/erp/bom/${id}`);
+    return res.data;
+  },
+  calculateBom: async (finishedItemId: string, quantity: number): Promise<ApiResponse<any[]>> => {
+    const res = await api.post('/v1/erp/bom/calculate', { finishedItemId, quantity });
+    return res.data;
+  },
+  // Vendors, PR, PO, GRN
+  listVendors: async (search?: string): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/vendors', { params: search ? { search } : undefined });
+    return res.data;
+  },
+  createVendor: async (data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/vendors', data);
+    return res.data;
+  },
+  updateVendor: async (id: string, data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.put(`/v1/erp/vendors/${id}`, data);
+    return res.data;
+  },
+  listDeficiencies: async (): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/purchase-requests/deficiencies');
+    return res.data;
+  },
+  listPurchaseRequests: async (status?: string): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/purchase-requests', { params: status ? { status } : undefined });
+    return res.data;
+  },
+  createPurchaseRequest: async (data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/purchase-requests', data);
+    return res.data;
+  },
+  approvePurchaseRequest: async (id: string, data: { action: string; remarks?: string }): Promise<ApiResponse<any>> => {
+    const res = await api.put(`/v1/erp/purchase-requests/${id}/approval`, data);
+    return res.data;
+  },
+  listPurchaseOrders: async (): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/purchase-orders');
+    return res.data;
+  },
+  createPurchaseOrder: async (data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/purchase-orders', data);
+    return res.data;
+  },
+  downloadPoPdf: async (id: string): Promise<Blob> => {
+    const res = await api.get(`/v1/erp/purchase-orders/${id}/pdf`, { responseType: 'blob' });
+    return res.data;
+  },
+  listGrns: async (): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/grns');
+    return res.data;
+  },
+  createGrn: async (data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/grns', data);
+    return res.data;
+  },
+  // Production & Quality
+  listProductionOrders: async (status?: string): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/production', { params: status ? { status } : undefined });
+    return res.data;
+  },
+  issueProductionMaterials: async (id: string): Promise<ApiResponse<any>> => {
+    const res = await api.post(`/v1/erp/production/${id}/issue-materials`);
+    return res.data;
+  },
+  updateProductionStatus: async (id: string, data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.put(`/v1/erp/production/${id}/status`, data);
+    return res.data;
+  },
+  listQuality: async (): Promise<ApiResponse<{ inspections: any[]; pendingQueue: any[] }>> => {
+    const res = await api.get('/v1/erp/quality');
+    return res.data;
+  },
+  submitQualityInspection: async (data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/quality', data);
+    return res.data;
+  },
+  // Dispatch & Delivery
+  listReadyToDispatchOrders: async (): Promise<ApiResponse<Order[]>> => {
+    const res = await api.get('/v1/erp/dispatches/ready-orders');
+    return res.data;
+  },
+  listDispatches: async (): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/erp/dispatches');
+    return res.data;
+  },
+  createDispatch: async (data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.post('/v1/erp/dispatches', data);
+    return res.data;
+  },
+  confirmDelivery: async (dispatchId: string, data: Record<string, unknown>): Promise<ApiResponse<any>> => {
+    const res = await api.post(`/v1/erp/dispatches/${dispatchId}/deliver`, data);
+    return res.data;
+  },
+  // Reports
+  getReport: async (reportType: string, params?: Record<string, unknown>): Promise<ApiResponse<any[]>> => {
+    const res = await api.get(`/v1/erp/reports/${reportType}`, { params });
+    return res.data;
+  },
+  exportReportCsv: async (reportType: string, params?: Record<string, unknown>): Promise<Blob> => {
+    const res = await api.get(`/v1/erp/reports/${reportType}`, {
+      params: { ...params, format: 'csv' },
+      responseType: 'blob',
+    });
+    return res.data;
   },
 };

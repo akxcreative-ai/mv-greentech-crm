@@ -14,7 +14,17 @@ const userStore_1 = require("../data/userStore");
 const router = (0, express_1.Router)();
 // Allow ADMINISTRATOR, DIRECTOR, and SALES_HEAD to access user routes
 router.use(auth_1.verifyToken, (0, auth_1.requireRole)('ADMINISTRATOR', 'DIRECTOR', 'SALES_HEAD'));
-const roleEnum = zod_1.z.enum(['DIRECTOR', 'SALES_HEAD', 'SALESPERSON', 'ADMINISTRATOR']);
+const roleEnum = zod_1.z.enum([
+    'DIRECTOR',
+    'SALES_HEAD',
+    'SALESPERSON',
+    'ADMINISTRATOR',
+    'CUSTOMER_SUPPORT',
+    'PURCHASE_STORES',
+    'PRODUCTION',
+    'QUALITY',
+    'DISPATCH',
+]);
 const createUserSchema = zod_1.z.object({
     email: zod_1.z.string().email(),
     password: zod_1.z.string().min(6, 'Password must be at least 6 characters'),

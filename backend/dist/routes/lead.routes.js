@@ -6,6 +6,7 @@ const client_1 = require("@prisma/client");
 const prisma_1 = require("../lib/prisma");
 const auth_1 = require("../middleware/auth");
 const validate_1 = require("../middleware/validate");
+const erp_helpers_1 = require("../lib/erp.helpers");
 const router = (0, express_1.Router)();
 router.use(auth_1.verifyToken);
 const leadStatusEnum = zod_1.z.enum(['GENERAL', 'MARKET', 'QUOTE_SUBMITTED', 'WON', 'LOST']);
@@ -345,10 +346,14 @@ router.post('/', (0, validate_1.validate)(createLeadSchema), async (req, res, ne
                 return;
             }
         }
+        const isAutoApproved = req.user?.role === 'DIRECTOR' || req.user?.role === 'ADMINISTRATOR';
         const lead = await prisma_1.prisma.lead.create({
             data: {
                 ...rest,
                 leadNumber,
+                approvalStatus: isAutoApproved ? 'APPROVED' : 'PENDING',
+                approvedById: isAutoApproved && !currentUserId.startsWith('demo-') ? currentUserId : null,
+                approvedAt: isAutoApproved ? new Date() : null,
                 accountOwnerId: req.user?.role === 'SALESPERSON' ? currentUserId : (accountOwnerId || currentUserId),
                 createdById: currentUserId.startsWith('demo-') ? null : currentUserId,
                 updatedById: currentUserId.startsWith('demo-') ? null : currentUserId,
@@ -365,6 +370,14 @@ router.post('/', (0, validate_1.validate)(createLeadSchema), async (req, res, ne
                 },
             },
         });
+        if (!isAutoApproved) {
+            await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], {
+                title: 'Lead Approval Required',
+                message: `New Lead ${leadNumber} (${lead.customerName}) created and waiting for Director approval.`,
+                type: 'LEAD_APPROVAL_REQUIRED',
+                metadata: { leadId: lead.id, leadNumber },
+            });
+        }
         // Log lead creation activity
         await prisma_1.prisma.leadActivity.create({
             data: {
@@ -581,6 +594,66 @@ router.delete('/:id', async (req, res, next) => {
             success: true,
             message: `Lead ${lead.leadNumber} has been permanently deleted`,
         });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+// PUT /:id/approval - Director lead approval / rejection / revision
+router.put('/:id/approval', (0, auth_1.requireRole)('DIRECTOR', 'ADMINISTRATOR'), async (req, res, next) => {
+    try {
+        const { id } = req.params;
+        const { action, remarks } = req.body; // APPROVED | REJECTED | REVISION_REQUESTED
+        if (!['APPROVED', 'REJECTED', 'REVISION_REQUESTED'].includes(action)) {
+            res.status(400).json({ success: false, error: 'Invalid approval action' });
+            return;
+        }
+        const lead = await prisma_1.prisma.lead.findUnique({ where: { id } });
+        if (!lead) {
+            res.status(404).json({ success: false, error: 'Lead not found' });
+            return;
+        }
+        const updated = await prisma_1.prisma.lead.update({
+            where: { id },
+            data: {
+                approvalStatus: action,
+                approvedById: req.user.id,
+                approvedAt: new Date(),
+                approvalRemarks: remarks || null,
+            },
+        });
+        await prisma_1.prisma.leadActivity.create({
+            data: {
+                leadId: id,
+                userId: req.user.id,
+                type: 'APPROVAL',
+                description: `Director marked Lead ${lead.leadNumber} as ${action}${remarks ? `: ${remarks}` : ''}`,
+                metadata: { action, remarks },
+            },
+        });
+        await (0, erp_helpers_1.recordApprovalLog)({
+            entityType: 'LEAD',
+            entityId: id,
+            entityNumber: lead.leadNumber,
+            action,
+            remarks,
+            actedById: req.user.id,
+        });
+        await (0, erp_helpers_1.notifyUsers)([lead.accountOwnerId, lead.createdById], {
+            title: `Lead ${action.replace(/_/g, ' ')}`,
+            message: `Lead ${lead.leadNumber} (${lead.customerName}) was ${action.toLowerCase().replace(/_/g, ' ')} by Director.`,
+            type: action === 'APPROVED' ? 'LEAD_APPROVED' : 'LEAD_REJECTED',
+            metadata: { leadId: id, leadNumber: lead.leadNumber },
+        });
+        if (action === 'APPROVED') {
+            await (0, erp_helpers_1.notifyRoles)(['CUSTOMER_SUPPORT'], {
+                title: 'Approved Lead Ready for Quotation',
+                message: `Lead ${lead.leadNumber} (${lead.customerName}) is approved and ready for quotation preparation.`,
+                type: 'QUOTATION_REQUEST',
+                metadata: { leadId: id, leadNumber: lead.leadNumber },
+            });
+        }
+        res.json({ success: true, data: updated, message: `Lead ${lead.leadNumber} ${action.toLowerCase()}` });
     }
     catch (error) {
         next(error);

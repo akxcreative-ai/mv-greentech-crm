@@ -11,10 +11,12 @@ const prisma_1 = require("../lib/prisma");
 const auth_1 = require("../middleware/auth");
 const validate_1 = require("../middleware/validate");
 const email_service_1 = require("../lib/email.service");
+const erp_helpers_1 = require("../lib/erp.helpers");
 const router = (0, express_1.Router)();
 router.use(auth_1.verifyToken);
 const quotationStatusEnum = zod_1.z.enum([
     'DRAFT',
+    'PENDING_APPROVAL',
     'SENT',
     'NEGOTIATION',
     'APPROVED',
@@ -602,6 +604,8 @@ router.post('/', (0, validate_1.validate)(createQuotationSchema), async (req, re
                 customerId,
                 leadId: leadId || null,
                 userId: currentUserId,
+                preparedById: req.user?.role === 'CUSTOMER_SUPPORT' ? currentUserId : null,
+                approvalStatus: status === 'APPROVED' ? 'APPROVED' : 'PENDING',
                 validityDate: new Date(validityDate),
                 currency,
                 subtotal,
@@ -622,6 +626,14 @@ router.post('/', (0, validate_1.validate)(createQuotationSchema), async (req, re
                 customer: true,
             },
         });
+        if (status === 'PENDING_APPROVAL' || req.user?.role === 'CUSTOMER_SUPPORT') {
+            await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], {
+                title: 'Quotation Pending Director Approval',
+                message: `Quotation ${quotationNumber} prepared and waiting for Director approval.`,
+                type: 'QUOTATION_APPROVAL_REQUIRED',
+                metadata: { quotationId: quotation.id, quotationNumber },
+            });
+        }
         // If tied to a lead, update lead status to QUOTE_SUBMITTED if general/market
         if (leadId) {
             const lead = await prisma_1.prisma.lead.findUnique({ where: { id: leadId } });
@@ -743,13 +755,13 @@ router.put('/:id/status', (0, validate_1.validate)(updateStatusSchema), async (r
             res.status(404).json({ success: false, error: 'Quotation not found' });
             return;
         }
-        // Salespersons cannot approve quotations or modify quotations of other reps
-        if (req.user?.role === 'SALESPERSON') {
+        // Salespersons & Customer Support cannot approve quotations directly
+        if (req.user?.role === 'SALESPERSON' || req.user?.role === 'CUSTOMER_SUPPORT') {
             if (status === 'APPROVED') {
-                res.status(403).json({ success: false, error: 'Access forbidden: Only Sales Head, Director, or Admin can approve quotations' });
+                res.status(403).json({ success: false, error: 'Access forbidden: Only Director or Sales Head can approve quotations' });
                 return;
             }
-            if (quotation.userId !== req.user.id) {
+            if (req.user?.role === 'SALESPERSON' && quotation.userId !== req.user.id) {
                 res.status(403).json({ success: false, error: 'Access forbidden: You do not have permission to alter this quotation' });
                 return;
             }
@@ -758,9 +770,18 @@ router.put('/:id/status', (0, validate_1.validate)(updateStatusSchema), async (r
             where: { id },
             data: {
                 status,
+                approvalStatus: status === 'APPROVED' ? 'APPROVED' : status === 'PENDING_APPROVAL' ? 'PENDING' : quotation.approvalStatus,
                 lostReason: status === 'LOST' ? lostReason || 'No reason specified' : null,
             },
         });
+        if (status === 'PENDING_APPROVAL') {
+            await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], {
+                title: 'Quotation Submitted for Approval',
+                message: `Quotation ${quotation.quotationNumber} requires Director approval.`,
+                type: 'QUOTATION_APPROVAL_REQUIRED',
+                metadata: { quotationId: id, quotationNumber: quotation.quotationNumber },
+            });
+        }
         if (quotation.leadId) {
             await prisma_1.prisma.leadActivity.create({
                 data: {
@@ -781,90 +802,191 @@ router.put('/:id/status', (0, validate_1.validate)(updateStatusSchema), async (r
         next(error);
     }
 });
-// POST /:id/convert-to-order - Convert quotation to order
-router.post('/:id/convert-to-order', async (req, res, next) => {
+// PUT /:id/approval - Director Quotation Approval / Rejection / Revision
+router.put('/:id/approval', (0, auth_1.requireRole)('DIRECTOR', 'ADMINISTRATOR', 'SALES_HEAD'), async (req, res, next) => {
     try {
         const { id } = req.params;
-        const quotation = await prisma_1.prisma.quotation.findUnique({
+        const { action, remarks } = req.body; // APPROVED | REJECTED | REVISION_REQUESTED
+        if (!['APPROVED', 'REJECTED', 'REVISION_REQUESTED'].includes(action)) {
+            res.status(400).json({ success: false, error: 'Invalid approval action' });
+            return;
+        }
+        const quotation = await prisma_1.prisma.quotation.findUnique({ where: { id } });
+        if (!quotation) {
+            res.status(404).json({ success: false, error: 'Quotation not found' });
+            return;
+        }
+        const updated = await prisma_1.prisma.quotation.update({
             where: { id },
+            data: {
+                approvalStatus: action,
+                approvedById: req.user.id,
+                approvedAt: new Date(),
+                approvalRemarks: remarks || null,
+                status: action === 'APPROVED' ? 'APPROVED' : action === 'REVISION_REQUESTED' ? 'NEGOTIATION' : quotation.status,
+            },
+        });
+        await (0, erp_helpers_1.recordApprovalLog)({
+            entityType: 'QUOTATION',
+            entityId: id,
+            entityNumber: quotation.quotationNumber,
+            action,
+            remarks,
+            actedById: req.user.id,
+        });
+        await (0, erp_helpers_1.notifyUsers)([quotation.userId, quotation.preparedById], {
+            title: `Quotation ${action.replace(/_/g, ' ')}`,
+            message: `Quotation ${quotation.quotationNumber} was ${action.toLowerCase().replace(/_/g, ' ')}.${remarks ? ` Remarks: ${remarks}` : ''}`,
+            type: action === 'APPROVED' ? 'QUOTATION_APPROVED' : 'QUOTATION_REJECTED',
+            metadata: { quotationId: id, quotationNumber: quotation.quotationNumber },
+        });
+        res.json({ success: true, data: updated, message: `Quotation ${quotation.quotationNumber} ${action.toLowerCase()}` });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+// Helper to create ERP Sales Order atomically from Quotation without duplication
+async function createSalesOrderFromQuotation(quotationId, currentUserId, userRole, acceptanceDetails) {
+    const quotation = await prisma_1.prisma.quotation.findUnique({
+        where: { id: quotationId },
+        include: {
+            items: { include: { item: { select: { itemCode: true } } } },
+            customer: true,
+            lead: true,
+        },
+    });
+    if (!quotation) {
+        return { statusCode: 404, error: 'Quotation not found' };
+    }
+    if (userRole === 'SALESPERSON' && quotation.userId !== currentUserId && quotation.lead?.accountOwnerId !== currentUserId) {
+        return { statusCode: 403, error: 'Access forbidden: You cannot convert quotations not belonging to you' };
+    }
+    // Prevent duplicate Sales Order generation
+    const existingOrder = await prisma_1.prisma.order.findFirst({
+        where: { quotationId: quotation.id },
+        select: { id: true, orderNumber: true },
+    });
+    if (existingOrder || quotation.status === 'CONVERTED') {
+        return {
+            statusCode: 400,
+            error: `Sales Order ${existingOrder?.orderNumber || ''} already exists for this quotation (duplicate order blocked).`,
+        };
+    }
+    const orderNumber = await generateOrderNumber();
+    const order = await prisma_1.prisma.$transaction(async (tx) => {
+        const newOrder = await tx.order.create({
+            data: {
+                orderNumber,
+                quotationId: quotation.id,
+                customerId: quotation.customerId,
+                leadId: quotation.leadId,
+                customerPoNumber: acceptanceDetails?.customerPoNumber || null,
+                deliveryDate: acceptanceDetails?.deliveryDate ? new Date(acceptanceDetails.deliveryDate) : null,
+                currency: quotation.currency,
+                totalAmount: quotation.totalAmount,
+                status: 'PENDING_APPROVAL',
+                erpStatus: 'PENDING_APPROVAL',
+                approvalStatus: 'PENDING',
+                packingInstructions: acceptanceDetails?.packingInstructions || null,
+                specialInstructions: acceptanceDetails?.specialInstructions || null,
+                paymentTerms: quotation.paymentTerms,
+                deliveryTerms: quotation.deliveryTerms,
+                notes: acceptanceDetails?.notes || quotation.notes,
+                createdById: currentUserId,
+                items: {
+                    create: quotation.items.map((item) => ({
+                        itemId: item.itemId,
+                        partCode: item.item?.itemCode || null,
+                        description: item.description,
+                        quantity: item.quantity,
+                        unit: item.unit,
+                        unitPrice: item.unitPrice,
+                        lineTotal: item.lineTotal,
+                    })),
+                },
+            },
             include: {
                 items: true,
                 customer: true,
             },
         });
-        if (!quotation) {
-            res.status(404).json({ success: false, error: 'Quotation not found' });
-            return;
-        }
-        if (req.user?.role === 'SALESPERSON' && quotation.userId !== req.user.id) {
-            res.status(403).json({ success: false, error: 'Access forbidden: You cannot convert quotations not belonging to you' });
-            return;
-        }
-        if (quotation.status === 'CONVERTED') {
-            res.status(400).json({ success: false, error: 'Quotation has already been converted to an order' });
-            return;
-        }
-        const orderNumber = await generateOrderNumber();
-        const order = await prisma_1.prisma.$transaction(async (tx) => {
-            // Create Order
-            const newOrder = await tx.order.create({
-                data: {
-                    orderNumber,
-                    quotationId: quotation.id,
-                    customerId: quotation.customerId,
-                    leadId: quotation.leadId,
-                    currency: quotation.currency,
-                    totalAmount: quotation.totalAmount,
-                    status: 'CONFIRMED',
-                    paymentTerms: quotation.paymentTerms,
-                    deliveryTerms: quotation.deliveryTerms,
-                    notes: quotation.notes,
-                    items: {
-                        create: quotation.items.map((item) => ({
-                            itemId: item.itemId,
-                            description: item.description,
-                            quantity: item.quantity,
-                            unit: item.unit,
-                            unitPrice: item.unitPrice,
-                            lineTotal: item.lineTotal,
-                        })),
-                    },
-                },
-                include: {
-                    items: true,
-                    customer: true,
-                },
-            });
-            // Update Quotation status to CONVERTED
-            await tx.quotation.update({
-                where: { id: quotation.id },
-                data: { status: 'CONVERTED' },
-            });
-            // If associated with lead, update lead status to WON and firstOrderDate if not set
-            if (quotation.leadId) {
-                await tx.lead.update({
-                    where: { id: quotation.leadId },
-                    data: {
-                        status: 'WON',
-                        firstOrderDate: new Date(),
-                    },
-                });
-                await tx.leadActivity.create({
-                    data: {
-                        leadId: quotation.leadId,
-                        userId: req.user.id,
-                        type: 'ORDER_CONVERTED',
-                        description: `Quotation ${quotation.quotationNumber} converted to Order ${orderNumber} for total ${quotation.currency} ${quotation.totalAmount.toString()}`,
-                        metadata: { orderId: newOrder.id, orderNumber },
-                    },
-                });
-            }
-            return newOrder;
+        await tx.quotation.update({
+            where: { id: quotation.id },
+            data: {
+                status: 'CONVERTED',
+                customerAcceptedAt: new Date(),
+                customerPoNumber: acceptanceDetails?.customerPoNumber || null,
+                customerAcceptanceNotes: acceptanceDetails?.notes || null,
+                acceptanceProofUrl: acceptanceDetails?.acceptanceProofUrl || null,
+            },
         });
+        if (quotation.leadId) {
+            await tx.lead.update({
+                where: { id: quotation.leadId },
+                data: {
+                    status: 'WON',
+                    firstOrderDate: new Date(),
+                },
+            });
+            await tx.leadActivity.create({
+                data: {
+                    leadId: quotation.leadId,
+                    userId: currentUserId,
+                    type: 'ORDER_CONVERTED',
+                    description: `Customer accepted Quotation ${quotation.quotationNumber}. Sales Order ${orderNumber} generated for Director approval.`,
+                    metadata: { orderId: newOrder.id, orderNumber, customerPoNumber: acceptanceDetails?.customerPoNumber },
+                },
+            });
+        }
+        return newOrder;
+    });
+    await (0, erp_helpers_1.recordApprovalLog)({
+        entityType: 'SALES_ORDER',
+        entityId: order.id,
+        entityNumber: order.orderNumber,
+        action: 'SUBMITTED',
+        remarks: `Auto-generated from Quotation ${quotation.quotationNumber}`,
+        actedById: currentUserId,
+    });
+    await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], {
+        title: 'Sales Order Pending Approval',
+        message: `Sales Order ${order.orderNumber} auto-generated from Quotation ${quotation.quotationNumber} (${quotation.customer.name}) and awaits your approval.`,
+        type: 'SALES_ORDER_PENDING_APPROVAL',
+        metadata: { orderId: order.id, orderNumber: order.orderNumber, quotationId: quotation.id },
+    });
+    return { statusCode: 201, data: order };
+}
+// POST /:id/customer-accept - Record customer acceptance & auto-generate Sales Order for Director Approval
+router.post('/:id/customer-accept', async (req, res, next) => {
+    try {
+        const result = await createSalesOrderFromQuotation(req.params.id, req.user.id, req.user?.role, req.body);
+        if (result.error) {
+            res.status(result.statusCode).json({ success: false, error: result.error });
+            return;
+        }
         res.status(201).json({
             success: true,
-            data: order,
-            message: `Quotation successfully converted to Order ${order.orderNumber}`,
+            data: result.data,
+            message: `Customer acceptance recorded! Sales Order ${result.data.orderNumber} generated & submitted for Director Approval.`,
+        });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+// POST /:id/convert-to-order - Convert quotation to order (uses same duplicate-safe Sales Order workflow)
+router.post('/:id/convert-to-order', async (req, res, next) => {
+    try {
+        const result = await createSalesOrderFromQuotation(req.params.id, req.user.id, req.user?.role, req.body);
+        if (result.error) {
+            res.status(result.statusCode).json({ success: false, error: result.error });
+            return;
+        }
+        res.status(201).json({
+            success: true,
+            data: result.data,
+            message: `Quotation successfully converted to Sales Order ${result.data.orderNumber} (Submitted for Director Approval)`,
         });
     }
     catch (error) {

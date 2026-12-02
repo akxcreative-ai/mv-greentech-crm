@@ -34,19 +34,53 @@ export const Badge: React.FC<BadgeProps> = ({
 
   if (!variant && status) {
     const s = status.toUpperCase();
-    if (['WON', 'COMPLETED', 'CONFIRMED', 'DELIVERED', 'APPROVED', 'ACTIVE'].includes(s)) {
+    if (
+      [
+        'WON',
+        'COMPLETED',
+        'CONFIRMED',
+        'DELIVERED',
+        'APPROVED',
+        'ACTIVE',
+        'PASSED',
+        'RECEIVED',
+        'READY_TO_START',
+        'READY_FOR_DISPATCH',
+        'INVENTORY_CHECKED',
+      ].includes(s)
+    ) {
       computedVariant = 'success';
-    } else if (['LOST', 'CANCELLED', 'OVERDUE', 'DISCONTINUED', 'EXPIRED'].includes(s)) {
+    } else if (
+      ['LOST', 'CANCELLED', 'OVERDUE', 'DISCONTINUED', 'EXPIRED', 'REJECTED', 'FAILED', 'BLACKLISTED'].includes(s)
+    ) {
       computedVariant = 'danger';
-    } else if (['QUOTE_SUBMITTED', 'IN_PRODUCTION', 'PENDING', 'NEGOTIATION'].includes(s)) {
+    } else if (
+      [
+        'QUOTE_SUBMITTED',
+        'IN_PRODUCTION',
+        'PENDING',
+        'PENDING_APPROVAL',
+        'NEGOTIATION',
+        'MATERIAL_PENDING',
+        'QUALITY_INSPECTION',
+        'QUALITY_PENDING',
+        'REVISION_REQUESTED',
+        'PARTIAL',
+        'PARTIALLY_RECEIVED',
+        'PARTIALLY_DISPATCHED',
+        'ON_HOLD',
+      ].includes(s)
+    ) {
       computedVariant = 'warning';
-    } else if (['GENERAL', 'DRAFT', 'SUPERSEDED'].includes(s)) {
+    } else if (['GENERAL', 'DRAFT', 'SUPERSEDED', 'PLANNED', 'PACKING'].includes(s)) {
       computedVariant = 'info';
-    } else if (['MARKET', 'SENT', 'SHIPPED', 'CONVERTED'].includes(s)) {
+    } else if (['MARKET', 'SENT', 'SHIPPED', 'CONVERTED', 'ISSUED', 'PO_CREATED', 'DISPATCHED', 'IN_TRANSIT'].includes(s)) {
       computedVariant = 'primary';
     } else if (['DIRECTOR', 'ADMINISTRATOR'].includes(s)) {
       computedVariant = 'purple';
-    } else if (['SALES_HEAD', 'SALESPERSON'].includes(s)) {
+    } else if (
+      ['SALES_HEAD', 'SALESPERSON', 'CUSTOMER_SUPPORT', 'PURCHASE_STORES', 'PRODUCTION', 'QUALITY', 'DISPATCH'].includes(s)
+    ) {
       computedVariant = 'teal';
     }
   }

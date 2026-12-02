@@ -26,6 +26,13 @@ export const DashboardRedirect: React.FC = () => {
       return <Navigate to="/sales-head/dashboard" replace />;
     case 'SALESPERSON':
       return <Navigate to="/salesperson/dashboard" replace />;
+    case 'CUSTOMER_SUPPORT':
+      return <Navigate to="/quotations" replace />;
+    case 'PURCHASE_STORES':
+    case 'PRODUCTION':
+    case 'QUALITY':
+    case 'DISPATCH':
+      return <Navigate to="/erp/dashboard" replace />;
     default:
       return <Navigate to="/login" replace />;
   }

@@ -1,4 +1,15 @@
-export type Role = 'DIRECTOR' | 'SALES_HEAD' | 'SALESPERSON' | 'ADMINISTRATOR';
+export type Role =
+  | 'DIRECTOR'
+  | 'SALES_HEAD'
+  | 'SALESPERSON'
+  | 'ADMINISTRATOR'
+  | 'CUSTOMER_SUPPORT'
+  | 'PURCHASE_STORES'
+  | 'PRODUCTION'
+  | 'QUALITY'
+  | 'DISPATCH';
+
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED';
 
 export interface User {
   id: string;
@@ -52,6 +63,10 @@ export interface Lead {
   nextFollowUpDate?: string | null;
   remarks?: string | null;
   isArchived: boolean;
+  approvalStatus?: ApprovalStatus;
+  approvedById?: string | null;
+  approvedAt?: string | null;
+  approvalRemarks?: string | null;
   createdAt: string;
   updatedAt: string;
   activities?: LeadActivity[];
@@ -130,7 +145,7 @@ export interface Item {
   updatedAt: string;
 }
 
-export type QuotationStatus = 'DRAFT' | 'SENT' | 'NEGOTIATION' | 'APPROVED' | 'LOST' | 'EXPIRED' | 'CONVERTED';
+export type QuotationStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'SENT' | 'NEGOTIATION' | 'APPROVED' | 'LOST' | 'EXPIRED' | 'CONVERTED';
 
 export interface QuotationItem {
   id?: string;
@@ -167,6 +182,10 @@ export interface Quotation {
   notes?: string | null;
   specifications?: string | null;
   status: QuotationStatus;
+  approvalStatus?: ApprovalStatus;
+  approvalRemarks?: string | null;
+  customerAcceptedAt?: string | null;
+  customerPoNumber?: string | null;
   lostReason?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -176,14 +195,38 @@ export interface Quotation {
   items?: QuotationItem[];
 }
 
-export type OrderStatus = 'CONFIRMED' | 'IN_PRODUCTION' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+export type OrderStatus =
+  | 'PENDING_APPROVAL'
+  | 'CONFIRMED'
+  | 'IN_PRODUCTION'
+  | 'SHIPPED'
+  | 'DELIVERED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type ErpOrderStatus =
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'INVENTORY_CHECKED'
+  | 'MATERIAL_PENDING'
+  | 'IN_PRODUCTION'
+  | 'QUALITY_PENDING'
+  | 'READY_FOR_DISPATCH'
+  | 'PARTIALLY_DISPATCHED'
+  | 'DISPATCHED'
+  | 'DELIVERED'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'CANCELLED';
 
 export interface OrderItem {
   id?: string;
   orderId?: string;
   itemId?: string | null;
+  partCode?: string | null;
   description: string;
   quantity: number;
+  dispatchedQty?: number;
   unit: string;
   unitPrice: number;
   lineTotal: number;
@@ -196,19 +239,30 @@ export interface Order {
   quotationId?: string | null;
   customerId: string;
   leadId?: string | null;
+  customerPoNumber?: string | null;
   orderDate: string;
+  deliveryDate?: string | null;
   currency: string;
   totalAmount: number | string;
   status: OrderStatus;
+  erpStatus?: ErpOrderStatus;
+  approvalStatus?: ApprovalStatus;
+  approvalRemarks?: string | null;
+  packingInstructions?: string | null;
+  specialInstructions?: string | null;
   paymentTerms?: string | null;
   deliveryTerms?: string | null;
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
   customer?: Customer;
-  lead?: Lead;
   quotation?: Quotation;
+  lead?: Lead;
   items?: OrderItem[];
+  productionOrders?: any[];
+  dispatches?: any[];
+  purchaseRequests?: any[];
+  _count?: { items?: number; productionOrders?: number; dispatches?: number };
 }
 
 export type FollowUpStatus = 'PENDING' | 'COMPLETED' | 'OVERDUE' | 'CANCELLED';

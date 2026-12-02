@@ -17,6 +17,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { leadsApi, followUpsApi, quotationsApi } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
 import { GlassCard } from '../components/ui/GlassCard';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
@@ -28,6 +29,9 @@ export const LeadDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+
+  const { user } = useAuth();
+  const isDirector = ['DIRECTOR', 'ADMINISTRATOR'].includes(user?.role || '');
 
   const [activeTab, setActiveTab] = useState<'overview' | 'activities' | 'follow-ups' | 'quotations'>('overview');
   const [newNote, setNewNote] = useState('');
@@ -68,6 +72,17 @@ export const LeadDetailPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['lead-activities', id] });
       setNewNote('');
     },
+  });
+
+  // Lead approval mutation (Director)
+  const approveMutation = useMutation({
+    mutationFn: ({ action, remarks }: { action: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'; remarks?: string }) =>
+      leadsApi.approve(id!, { action, remarks }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['lead', id] });
+      queryClient.invalidateQueries({ queryKey: ['leads'] });
+    },
+    onError: (err: any) => alert(err.response?.data?.error || 'Failed to update lead approval'),
   });
 
   // Create follow up mutation
@@ -124,12 +139,36 @@ export const LeadDetailPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold text-white tracking-tight">{lead.customerName}</h1>
               <Badge status={lead.status} />
+              {lead.approvalStatus && <Badge status={lead.approvalStatus} size="sm" />}
             </div>
             <p className="text-xs text-white/40 mt-0.5 font-mono">Lead Ref: {lead.leadNumber}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isDirector && lead.approvalStatus !== 'APPROVED' && (
+            <>
+              <Button
+                variant="success"
+                size="sm"
+                isLoading={approveMutation.isPending}
+                onClick={() => approveMutation.mutate({ action: 'APPROVED' })}
+              >
+                Approve Lead
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                isLoading={approveMutation.isPending}
+                onClick={() => {
+                  const r = prompt('Rejection / Revision reason:');
+                  if (r !== null) approveMutation.mutate({ action: 'REJECTED', remarks: r });
+                }}
+              >
+                Reject Lead
+              </Button>
+            </>
+          )}
           <Button
             variant="secondary"
             size="sm"

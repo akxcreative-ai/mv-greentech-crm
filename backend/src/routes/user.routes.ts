@@ -12,7 +12,17 @@ const router = Router();
 // Allow ADMINISTRATOR, DIRECTOR, and SALES_HEAD to access user routes
 router.use(verifyToken, requireRole('ADMINISTRATOR', 'DIRECTOR', 'SALES_HEAD'));
 
-const roleEnum = z.enum(['DIRECTOR', 'SALES_HEAD', 'SALESPERSON', 'ADMINISTRATOR']);
+const roleEnum = z.enum([
+  'DIRECTOR',
+  'SALES_HEAD',
+  'SALESPERSON',
+  'ADMINISTRATOR',
+  'CUSTOMER_SUPPORT',
+  'PURCHASE_STORES',
+  'PRODUCTION',
+  'QUALITY',
+  'DISPATCH',
+]);
 
 const createUserSchema = z.object({
   email: z.string().email(),
