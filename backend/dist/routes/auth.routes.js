@@ -281,11 +281,11 @@ router.get('/policy', (_req, res) => {
         data: {
             otpEnabled: true,
             requireOtpForLogin: false, // Default: configurable by Admin in Settings
-            channels: ['EMAIL', 'SMS'],
+            channels: ['EMAIL'],
             expiryMinutes: 5,
             cooldownSeconds: 45,
             maxAttempts: 5,
-            hasSmtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER),
+            hasSmtpConfigured: true,
             hasSmsConfigured: Boolean(process.env.SMS_API_KEY || process.env.TWILIO_ACCOUNT_SID),
         },
     });
@@ -298,10 +298,47 @@ router.post('/send-otp', async (req, res, next) => {
             res.status(400).json({ success: false, error: 'A valid email or mobile number is required.' });
             return;
         }
+        const cleanIdentifier = identifier.trim();
+        const normIdentifier = cleanIdentifier.toLowerCase();
+        // Verify account exists and is active before issuing OTP
+        let accountUser = null;
+        try {
+            const dbUser = await prisma_1.prisma.user.findFirst({
+                where: {
+                    OR: [{ email: normIdentifier }, { phone: cleanIdentifier }],
+                },
+                select: { firstName: true, isActive: true },
+            });
+            if (dbUser)
+                accountUser = dbUser;
+        }
+        catch (dbErr) {
+            console.warn('DB lookup error during send-otp:', dbErr);
+        }
+        if (!accountUser) {
+            const storedUser = userStore_1.userStore.getByEmail(normIdentifier);
+            if (storedUser) {
+                accountUser = { firstName: storedUser.firstName, isActive: storedUser.isActive };
+            }
+        }
+        if (!accountUser) {
+            res.status(404).json({
+                success: false,
+                error: 'No registered CRM account found with this email address.',
+            });
+            return;
+        }
+        if (!accountUser.isActive) {
+            res.status(403).json({
+                success: false,
+                error: 'This account is deactivated. Please contact an administrator.',
+            });
+            return;
+        }
         const { OtpService } = await Promise.resolve().then(() => __importStar(require('../services/otp.service')));
-        const result = await OtpService.sendOtp(identifier, purpose, channel);
+        const result = await OtpService.sendOtp(cleanIdentifier, purpose, channel, accountUser.firstName);
         if (!result.success) {
-            res.status(429).json(result);
+            res.status(result.cooldownSeconds ? 429 : 400).json(result);
             return;
         }
         res.json(result);
@@ -318,104 +355,72 @@ router.post('/verify-otp-login', async (req, res, next) => {
             res.status(400).json({ success: false, error: 'Identifier and 6-digit OTP code are required.' });
             return;
         }
-        const { OtpService } = await Promise.resolve().then(() => __importStar(require('../services/otp.service')));
-        const verification = await OtpService.verifyOtp(identifier, otp, 'LOGIN');
-        if (!verification.valid) {
-            res.status(401).json({ success: false, error: verification.error || 'Invalid or expired OTP.' });
-            return;
-        }
-        const normEmail = identifier.toLowerCase().trim();
-        // Check userStore match
-        const demoUser = userStore_1.userStore.getByEmail(normEmail);
-        if (demoUser) {
-            const token = jsonwebtoken_1.default.sign({
-                id: demoUser.id,
-                email: demoUser.email,
-                role: demoUser.role,
-                firstName: demoUser.firstName,
-                lastName: demoUser.lastName,
-            }, JWT_SECRET, { expiresIn: '24h' });
-            res.json({
-                success: true,
-                data: {
-                    token,
-                    user: {
-                        id: demoUser.id,
-                        email: demoUser.email,
-                        firstName: demoUser.firstName,
-                        lastName: demoUser.lastName,
-                        role: demoUser.role,
-                        isActive: demoUser.isActive,
-                        isEmailVerified: true,
-                        createdAt: demoUser.createdAt,
-                        updatedAt: new Date(),
-                    },
-                },
-            });
-            return;
-        }
-        // Lookup real user
-        let user;
+        const cleanIdentifier = identifier.trim();
+        const normEmail = cleanIdentifier.toLowerCase();
+        // 1. Lookup user in DB first
+        let user = null;
         try {
             user = await prisma_1.prisma.user.findFirst({
                 where: {
-                    OR: [{ email: normEmail }, { phone: identifier.trim() }],
+                    OR: [{ email: normEmail }, { phone: cleanIdentifier }],
                 },
             });
         }
         catch (dbErr) {
             console.warn('DB lookup error:', dbErr);
         }
-        if (!user) {
-            // In offline/dev fallback, synthesize user profile
-            const fallbackUser = {
-                id: `usr-${Date.now()}`,
-                email: normEmail,
-                firstName: 'Authorized',
-                lastName: 'User',
-                role: 'SALESPERSON',
-                isActive: true,
-                isEmailVerified: true,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-            };
-            const token = jsonwebtoken_1.default.sign(fallbackUser, JWT_SECRET, { expiresIn: '24h' });
-            res.json({ success: true, data: { token, user: fallbackUser } });
+        // 2. Fallback to userStore if not in DB
+        const storedUser = !user ? userStore_1.userStore.getByEmail(normEmail) : null;
+        const resolvedUser = user || storedUser;
+        if (!resolvedUser) {
+            res.status(404).json({ success: false, error: 'No registered CRM account found.' });
+            return;
+        }
+        if (!resolvedUser.isActive) {
+            res.status(403).json({ success: false, error: 'Account is deactivated. Please contact an administrator.' });
+            return;
+        }
+        const { OtpService } = await Promise.resolve().then(() => __importStar(require('../services/otp.service')));
+        const verification = await OtpService.verifyOtp(cleanIdentifier, otp, 'LOGIN');
+        if (!verification.valid) {
+            res.status(401).json({ success: false, error: verification.error || 'Invalid or expired OTP.' });
             return;
         }
         const loginTime = new Date();
-        try {
-            await prisma_1.prisma.user.update({
-                where: { id: user.id },
-                data: { lastLogin: loginTime },
-            });
+        if (user) {
+            try {
+                await prisma_1.prisma.user.update({
+                    where: { id: user.id },
+                    data: { lastLogin: loginTime },
+                });
+            }
+            catch (err) {
+                console.warn('Failed to update lastLogin on OTP login:', err);
+            }
         }
-        catch (err) {
-            console.warn('Failed to update lastLogin on OTP login:', err);
-        }
-        userStore_1.userStore.update(user.id, { lastLogin: loginTime });
+        userStore_1.userStore.update(resolvedUser.id, { lastLogin: loginTime });
         const token = jsonwebtoken_1.default.sign({
-            id: user.id,
-            email: user.email,
-            role: user.role,
-            firstName: user.firstName,
-            lastName: user.lastName,
+            id: resolvedUser.id,
+            email: resolvedUser.email,
+            role: resolvedUser.role,
+            firstName: resolvedUser.firstName,
+            lastName: resolvedUser.lastName,
         }, JWT_SECRET, { expiresIn: '24h' });
         res.json({
             success: true,
             data: {
                 token,
                 user: {
-                    id: user.id,
-                    email: user.email,
-                    firstName: user.firstName,
-                    lastName: user.lastName,
-                    role: user.role,
-                    isActive: user.isActive,
+                    id: resolvedUser.id,
+                    email: resolvedUser.email,
+                    firstName: resolvedUser.firstName,
+                    lastName: resolvedUser.lastName,
+                    role: resolvedUser.role,
+                    isActive: resolvedUser.isActive,
                     lastLogin: loginTime,
-                    isEmailVerified: user.isEmailVerified,
-                    createdAt: user.createdAt,
-                    updatedAt: user.updatedAt,
+                    isEmailVerified: user ? user.isEmailVerified : true,
+                    createdAt: resolvedUser.createdAt,
+                    updatedAt: resolvedUser.updatedAt || loginTime,
                 },
             },
         });
@@ -435,23 +440,54 @@ router.post('/reset-password-otp', async (req, res, next) => {
             });
             return;
         }
+        const cleanIdentifier = identifier.trim();
+        const normIdentifier = cleanIdentifier.toLowerCase();
         const { OtpService } = await Promise.resolve().then(() => __importStar(require('../services/otp.service')));
-        const verification = await OtpService.verifyOtp(identifier, otp, 'PASSWORD_RESET');
+        const verification = await OtpService.verifyOtp(cleanIdentifier, otp, 'PASSWORD_RESET');
         if (!verification.valid) {
             res.status(400).json({ success: false, error: verification.error || 'Invalid or expired OTP.' });
             return;
         }
         const hashedPassword = await bcryptjs_1.default.hash(newPassword, 10);
+        let updatedUserId = null;
         try {
-            await prisma_1.prisma.user.updateMany({
+            const dbUser = await prisma_1.prisma.user.findFirst({
                 where: {
-                    OR: [{ email: identifier.toLowerCase().trim() }, { phone: identifier.trim() }],
+                    OR: [{ email: normIdentifier }, { phone: cleanIdentifier }],
                 },
-                data: { password: hashedPassword },
+                select: { id: true, email: true },
             });
+            if (dbUser) {
+                await prisma_1.prisma.user.update({
+                    where: { id: dbUser.id },
+                    data: { password: hashedPassword },
+                });
+                updatedUserId = dbUser.id;
+            }
         }
         catch (dbErr) {
             console.warn('DB update during reset-password:', dbErr);
+        }
+        // Keep userStore in sync if present
+        const storedUser = userStore_1.userStore.getByEmail(normIdentifier);
+        if (storedUser) {
+            userStore_1.userStore.update(storedUser.id, { passwordPlain: newPassword });
+        }
+        if (updatedUserId) {
+            try {
+                await prisma_1.prisma.auditLog.create({
+                    data: {
+                        userId: updatedUserId,
+                        action: 'PASSWORD_RESET',
+                        entity: 'User',
+                        entityId: updatedUserId,
+                        changes: { method: 'EMAIL_OTP', resetAt: new Date().toISOString() },
+                    },
+                });
+            }
+            catch {
+                // Non-fatal
+            }
         }
         res.json({
             success: true,

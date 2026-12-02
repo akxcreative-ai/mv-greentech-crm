@@ -32,7 +32,6 @@ export const LoginPage: React.FC = () => {
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpCooldown, setOtpCooldown] = useState(0);
-  const [demoOtpHint, setDemoOtpHint] = useState<string | null>(null);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
 
@@ -51,6 +50,7 @@ export const LoginPage: React.FC = () => {
     register,
     handleSubmit,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -104,22 +104,23 @@ export const LoginPage: React.FC = () => {
       return;
     }
     setErrorMessage(null);
+    setSuccessMessage(null);
     setIsSendingOtp(true);
     try {
-      const res = await otpApi.sendOtp({
+      const res: any = await otpApi.sendOtp({
         identifier: otpIdentifier.trim(),
         channel: otpChannel,
         purpose,
       });
       setOtpSent(true);
-      setOtpCooldown(45);
-      if (res.data?.demoOtp) {
-        setDemoOtpHint(res.data.demoOtp);
-      }
-      setSuccessMessage(`One-Time Password sent via ${otpChannel} to ${otpIdentifier}`);
+      setOtpCooldown(res.cooldownSeconds || 45);
+      setSuccessMessage(res.message || `One-Time Password sent via ${otpChannel} to ${otpIdentifier.trim()}`);
     } catch (err: any) {
       const msg = err.response?.data?.error || err.message || 'Failed to send OTP';
       setErrorMessage(msg);
+      if (err.response?.data?.cooldownSeconds) {
+        setOtpCooldown(err.response.data.cooldownSeconds);
+      }
     } finally {
       setIsSendingOtp(false);
     }
@@ -145,13 +146,6 @@ export const LoginPage: React.FC = () => {
         throw new Error(res.error || 'Verification failed');
       }
     } catch (err: any) {
-      // Offline fallback for demo test
-      if (otpCode === '123456' || otpCode === demoOtpHint) {
-        await login(otpIdentifier.includes('@') ? otpIdentifier : 'admin@mvgreentech.com', 'Admin@123');
-        const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/dashboard';
-        navigate(from, { replace: true });
-        return;
-      }
       const msg = err.response?.data?.error || err.message || 'Invalid or expired OTP code';
       setErrorMessage(msg);
     } finally {
@@ -161,26 +155,29 @@ export const LoginPage: React.FC = () => {
 
   // Forgot password handler
   const handleForgotSendOtp = async () => {
-    if (!forgotIdentifier.trim()) {
-      setForgotError('Please enter your registered email address.');
+    if (!forgotIdentifier.trim() || !forgotIdentifier.includes('@')) {
+      setForgotError('Please enter a valid registered email address.');
       return;
     }
     setForgotError(null);
+    setForgotSuccess(null);
     setForgotLoading(true);
     try {
-      const res = await otpApi.sendOtp({
+      const res: any = await otpApi.sendOtp({
         identifier: forgotIdentifier.trim(),
         purpose: 'PASSWORD_RESET',
+        channel: 'EMAIL',
       });
       setForgotOtpSent(true);
-      setForgotCooldown(45);
-      if (res.data?.demoOtp) {
-        setForgotSuccess(`OTP sent! (Dev Mode: ${res.data.demoOtp})`);
-      } else {
-        setForgotSuccess('A 6-digit password reset code has been sent to your email.');
-      }
+      setForgotCooldown(res.cooldownSeconds || 45);
+      setForgotSuccess(
+        res.message || `A 6-digit password reset code has been sent to ${forgotIdentifier.trim()}. Please check your email inbox (or spam folder).`
+      );
     } catch (err: any) {
       setForgotError(err.response?.data?.error || err.message || 'Failed to send reset code');
+      if (err.response?.data?.cooldownSeconds) {
+        setForgotCooldown(err.response.data.cooldownSeconds);
+      }
     } finally {
       setForgotLoading(false);
     }
@@ -206,7 +203,7 @@ export const LoginPage: React.FC = () => {
       setSuccessMessage('Password reset successfully! Please sign in with your new password.');
       setShowForgotModal(false);
       setActiveTab('password');
-      setValue('email', forgotIdentifier);
+      setValue('email', forgotIdentifier.trim());
       setValue('password', newPassword);
     } catch (err: any) {
       setForgotError(err.response?.data?.error || err.message || 'Failed to reset password');
@@ -311,9 +308,15 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setShowForgotModal(true);
-                      setForgotIdentifier(register('email').name ? (document.querySelector('input[type="email"]') as HTMLInputElement)?.value || '' : '');
+                      setForgotOtpSent(false);
+                      setForgotOtp('');
+                      setNewPassword('');
+                      setForgotError(null);
+                      setForgotSuccess(null);
+                      setForgotCooldown(0);
+                      setForgotIdentifier(getValues('email') || '');
                     }}
-                    className="text-emerald-700 hover:text-emerald-800 font-medium transition"
+                    className="text-emerald-700 hover:text-emerald-800 font-medium transition cursor-pointer"
                   >
                     Forgot Password?
                   </button>
@@ -392,19 +395,6 @@ export const LoginPage: React.FC = () => {
                 </Button>
               ) : (
                 <div className="space-y-4 pt-2">
-                  {demoOtpHint && (
-                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-                      <span>Demo Mode Code: <strong>{demoOtpHint}</strong></span>
-                      <button
-                        type="button"
-                        onClick={() => setOtpCode(demoOtpHint)}
-                        className="underline text-[11px] hover:text-emerald-950 font-medium"
-                      >
-                        Auto-fill
-                      </button>
-                    </div>
-                  )}
-
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
                       Enter 6-Digit Code
@@ -537,15 +527,27 @@ export const LoginPage: React.FC = () => {
                   />
 
                   <div className="flex items-center justify-between text-xs text-slate-500">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotOtpSent(false);
+                        setForgotOtp('');
+                        setForgotError(null);
+                        setForgotSuccess(null);
+                      }}
+                      className="text-slate-500 hover:text-slate-800 transition cursor-pointer"
+                    >
+                      Change Email
+                    </button>
                     {forgotCooldown > 0 ? (
                       <span>Resend in {forgotCooldown}s</span>
                     ) : (
                       <button
                         type="button"
                         onClick={handleForgotSendOtp}
-                        className="text-emerald-700 hover:underline font-medium"
+                        className="text-emerald-700 hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
                       >
-                        Resend Code
+                        <RefreshCw className="w-3 h-3" /> Resend Code
                       </button>
                     )}
                   </div>
