@@ -26,6 +26,11 @@ import locationRoutes from './routes/location.routes';
 import auditLogRoutes from './routes/auditLog.routes';
 import trackingRoutes from './routes/tracking.routes';
 import trainingRoutes from './routes/training.routes';
+import erpInventoryRoutes from './routes/erpInventory.routes';
+import erpPurchaseRoutes from './routes/erpPurchase.routes';
+import erpProductionRoutes from './routes/erpProduction.routes';
+import erpDispatchRoutes from './routes/erpDispatch.routes';
+import erpDashboardRoutes from './routes/erpDashboard.routes';
 
 const app = express();
 
@@ -84,6 +89,12 @@ const registerRoutes = (prefix: string) => {
   app.use(`${prefix}/audit-logs`, auditLogRoutes);
   app.use(`${prefix}/tracking`, trackingRoutes);
   app.use(`${prefix}/training`, trainingRoutes);
+  // Supply Chain & ERP Module Routes
+  app.use(`${prefix}/erp`, erpDashboardRoutes);
+  app.use(`${prefix}/erp`, erpInventoryRoutes);
+  app.use(`${prefix}/erp`, erpPurchaseRoutes);
+  app.use(`${prefix}/erp`, erpProductionRoutes);
+  app.use(`${prefix}/erp`, erpDispatchRoutes);
 };
 
 registerRoutes('/api/v1');

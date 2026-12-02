@@ -51,6 +51,16 @@ model User {
   trainingAccess    TrainingAccess[]   @relation("UserTrainingAccess")
   trainingLogs      TrainingViewLog[]  @relation("UserTrainingLogs")
 
+  // ERP & Supply Chain Back-Relations
+  approvalLogs          ApprovalLog[]
+  purchaseRequests      PurchaseRequest[]    @relation("PrRequestedBy")
+  purchaseOrdersCreated PurchaseOrder[]      @relation("PoCreatedBy")
+  goodsReceiptsReceived GoodsReceipt[]       @relation("GrnReceivedBy")
+  qualityInspections    QualityInspection[]  @relation("QcInspector")
+  dispatchesCreated     Dispatch[]           @relation("DispatchCreatedBy")
+  deliveriesConfirmed   DeliveryConfirmation[] @relation("DeliveryConfirmedBy")
+  stockTransactions     StockTransaction[]   @relation("StockTxCreatedBy")
+
   @@index([role])
   @@index([isActive])
 }
@@ -60,6 +70,18 @@ enum Role {
   SALES_HEAD
   SALESPERSON
   ADMINISTRATOR
+  CUSTOMER_SUPPORT
+  PURCHASE_STORES
+  PRODUCTION
+  QUALITY
+  DISPATCH
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVISION_REQUESTED
 }
 
 // ─── CUSTOMERS & CONTACTS ──────────────────────────────────
@@ -85,6 +107,7 @@ model Customer {
 
   accountOwner User?       @relation("CustomerAccountOwner", fields: [accountOwnerId], references: [id])
   contacts     Contact[]
+  dispatches   Dispatch[]
   leads        Lead[]
   quotations   Quotation[]
   orders       Order[]
@@ -150,9 +173,13 @@ model Lead {
   nextAction           String?
   nextFollowUpDate     DateTime?
   remarks              String?
-  isArchived           Boolean    @default(false)
-  createdAt            DateTime   @default(now())
-  updatedAt            DateTime   @updatedAt
+  isArchived           Boolean        @default(false)
+  approvalStatus       ApprovalStatus @default(APPROVED)
+  approvedById         String?
+  approvedAt           DateTime?
+  approvalRemarks      String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
 
   customer     Customer?        @relation(fields: [customerId], references: [id])
   accountOwner User?            @relation("AccountOwner", fields: [accountOwnerId], references: [id])
@@ -292,8 +319,10 @@ model UserLocation {
 model Item {
   id               String     @id @default(uuid())
   itemCode         String     @unique
+  productName      String?
   description      String
   category         String?
+  technicalSpecs   String?    @db.Text
   imageUrl         String?    @db.Text
   unit             String?    @default("PCS")
   standardCost     Decimal?   @db.Decimal(15, 2)
@@ -305,12 +334,25 @@ model Item {
   supplierCode     String?
   supplierCurrency String?
   supplierCost     Decimal?   @db.Decimal(15, 2)
+  hasBom           Boolean    @default(false)
   status           ItemStatus @default(ACTIVE)
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  quotationItems QuotationItem[]
-  orderItems     OrderItem[]
+  quotationItems         QuotationItem[]
+  orderItems             OrderItem[]
+  inventory              Inventory?
+  stockReservations      StockReservation[]
+  stockTransactions      StockTransaction[]
+  bomFinishedItems       ProductBom[]                    @relation("BomFinishedItem")
+  bomComponentItems      ProductBom[]                    @relation("BomComponentItem")
+  purchaseRequestItems   PurchaseRequestItem[]
+  purchaseOrderItems     PurchaseOrderItem[]
+  goodsReceiptItems      GoodsReceiptItem[]
+  productionOrders       ProductionOrder[]
+  productionRequirements ProductionMaterialRequirement[]
+  qualityInspections     QualityInspection[]
+  dispatchItems          DispatchItem[]
 
   @@index([itemCode])
   @@index([description])
@@ -367,11 +409,20 @@ model Quotation {
   paymentTerms    String?
   deliveryTerms   String?
   notes           String?
-  specifications  String?
-  status          QuotationStatus @default(DRAFT)
-  lostReason      String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  specifications        String?
+  status                QuotationStatus @default(DRAFT)
+  approvalStatus        ApprovalStatus  @default(APPROVED)
+  preparedById          String?
+  approvedById          String?
+  approvedAt            DateTime?
+  approvalRemarks       String?
+  customerAcceptedAt    DateTime?
+  customerPoNumber      String?
+  customerAcceptanceNotes String?
+  acceptanceProofUrl    String?         @db.Text
+  lostReason            String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
 
   customer Customer      @relation(fields: [customerId], references: [id])
   lead     Lead?         @relation(fields: [leadId], references: [id])
@@ -388,6 +439,7 @@ model Quotation {
 
 enum QuotationStatus {
   DRAFT
+  PENDING_APPROVAL
   SENT
   NEGOTIATION
   APPROVED
@@ -418,54 +470,94 @@ model QuotationItem {
 // ─── ORDERS ────────────────────────────────────────────────
 
 model Order {
-  id            String      @id @default(uuid())
-  orderNumber   String      @unique
-  quotationId   String?
-  customerId    String
-  leadId        String?
-  orderDate     DateTime    @default(now())
-  currency      String      @default("INR")
-  totalAmount   Decimal     @db.Decimal(15, 2)
-  status        OrderStatus @default(CONFIRMED)
-  paymentTerms  String?
-  deliveryTerms String?
-  notes         String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  id                  String         @id @default(uuid())
+  orderNumber         String         @unique
+  quotationId         String?
+  customerId          String
+  leadId              String?
+  customerPoNumber    String?
+  orderDate           DateTime       @default(now())
+  deliveryDate        DateTime?
+  currency            String         @default("INR")
+  totalAmount         Decimal        @db.Decimal(15, 2)
+  status              OrderStatus    @default(CONFIRMED)
+  erpStatus           ErpOrderStatus @default(APPROVED)
+  approvalStatus      ApprovalStatus @default(APPROVED)
+  approvedById        String?
+  approvedAt          DateTime?
+  approvalRemarks     String?
+  packingInstructions String?        @db.Text
+  specialInstructions String?        @db.Text
+  paymentTerms        String?
+  deliveryTerms       String?
+  notes               String?
+  createdById         String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
-  quotation Quotation? @relation(fields: [quotationId], references: [id])
-  customer  Customer   @relation(fields: [customerId], references: [id])
-  lead      Lead?      @relation(fields: [leadId], references: [id])
-  items     OrderItem[]
+  quotation         Quotation?         @relation(fields: [quotationId], references: [id])
+  customer          Customer           @relation(fields: [customerId], references: [id])
+  lead              Lead?              @relation(fields: [leadId], references: [id])
+  items             OrderItem[]
+  stockReservations StockReservation[]
+  purchaseRequests  PurchaseRequest[]
+  productionOrders  ProductionOrder[]
+  dispatches        Dispatch[]
 
   @@index([customerId])
   @@index([leadId])
+  @@index([quotationId])
   @@index([orderDate])
   @@index([status])
+  @@index([erpStatus])
+  @@index([approvalStatus])
 }
 
 enum OrderStatus {
+  PENDING_APPROVAL
   CONFIRMED
   IN_PRODUCTION
   SHIPPED
   DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum ErpOrderStatus {
+  PENDING_APPROVAL
+  APPROVED
+  INVENTORY_CHECKED
+  MATERIAL_PENDING
+  IN_PRODUCTION
+  QUALITY_PENDING
+  READY_FOR_DISPATCH
+  PARTIALLY_DISPATCHED
+  DISPATCHED
+  DELIVERED
+  COMPLETED
+  REJECTED
   CANCELLED
 }
 
 model OrderItem {
-  id          String  @id @default(uuid())
-  orderId     String
-  itemId      String?
-  description String
-  quantity    Decimal @db.Decimal(15, 2)
-  unit        String  @default("PCS")
-  unitPrice   Decimal @db.Decimal(15, 2)
-  lineTotal   Decimal @db.Decimal(15, 2)
+  id            String   @id @default(uuid())
+  orderId       String
+  itemId        String?
+  partCode      String?
+  description   String
+  quantity      Decimal  @db.Decimal(15, 2)
+  dispatchedQty Decimal  @db.Decimal(15, 2) @default(0)
+  unit          String   @default("PCS")
+  unitPrice     Decimal  @db.Decimal(15, 2)
+  lineTotal     Decimal  @db.Decimal(15, 2)
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  item  Item? @relation(fields: [itemId], references: [id])
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item             Item?             @relation(fields: [itemId], references: [id])
+  productionOrders ProductionOrder[]
+  dispatchItems    DispatchItem[]
 
   @@index([orderId])
+  @@index([itemId])
 }
 
 // ─── SALES TARGETS ─────────────────────────────────────────
@@ -645,4 +737,452 @@ model TrainingViewLog {
 
   @@index([trainingMaterialId])
   @@index([userId])
+}
+
+// ─── SUPPLY CHAIN & ERP MODULE ─────────────────────────────
+
+model Inventory {
+  id             String   @id @default(uuid())
+  itemId         String   @unique
+  openingStock   Decimal  @db.Decimal(15, 2) @default(0)
+  receivedQty    Decimal  @db.Decimal(15, 2) @default(0)
+  issuedQty      Decimal  @db.Decimal(15, 2) @default(0)
+  reservedQty    Decimal  @db.Decimal(15, 2) @default(0)
+  physicalStock  Decimal  @db.Decimal(15, 2) @default(0)
+  quarantinedQty Decimal  @db.Decimal(15, 2) @default(0)
+  availableStock Decimal  @db.Decimal(15, 2) @default(0)
+  minStockLevel  Decimal  @db.Decimal(15, 2) @default(0)
+  unit           String   @default("PCS")
+  updatedAt      DateTime @updatedAt
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+}
+
+model StockReservation {
+  id        String            @id @default(uuid())
+  orderId   String
+  itemId    String
+  quantity  Decimal           @db.Decimal(15, 2)
+  status    ReservationStatus @default(ACTIVE)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item  Item  @relation(fields: [itemId], references: [id])
+
+  @@index([orderId])
+  @@index([itemId])
+  @@index([status])
+}
+
+enum ReservationStatus {
+  ACTIVE
+  ISSUED
+  RELEASED
+}
+
+model StockTransaction {
+  id              String   @id @default(uuid())
+  itemId          String
+  type            String   // OPENING, GRN_ACCEPTED, GRN_REJECTED, RESERVE, RELEASE_RESERVE, ISSUE_TO_PRODUCTION, PRODUCTION_OUTPUT, QC_PASS, QC_REJECT, DISPATCH, ADJUSTMENT
+  quantity        Decimal  @db.Decimal(15, 2)
+  balanceAfter    Decimal  @db.Decimal(15, 2) @default(0)
+  referenceType   String?  // ORDER, PO, GRN, PRODUCTION, QC, DISPATCH, MANUAL
+  referenceId     String?
+  referenceNumber String?
+  remarks         String?
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  item      Item  @relation(fields: [itemId], references: [id])
+  createdBy User? @relation("StockTxCreatedBy", fields: [createdById], references: [id])
+
+  @@index([itemId])
+  @@index([type])
+  @@index([referenceId])
+  @@index([createdAt])
+}
+
+model Vendor {
+  id              String       @id @default(uuid())
+  vendorCode      String       @unique
+  name            String
+  contactPerson   String?
+  mobile          String?
+  email           String?
+  gstNumber       String?
+  address         String?
+  city            String?
+  state           String?
+  productCategory String?
+  paymentTerms    String?
+  status          VendorStatus @default(ACTIVE)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  purchaseRequests PurchaseRequest[]
+  purchaseOrders   PurchaseOrder[]
+  goodsReceipts    GoodsReceipt[]
+
+  @@index([name])
+  @@index([status])
+}
+
+enum VendorStatus {
+  ACTIVE
+  INACTIVE
+  BLACKLISTED
+}
+
+model PurchaseRequest {
+  id                String         @id @default(uuid())
+  prNumber          String         @unique
+  orderId           String?
+  preferredVendorId String?
+  requiredDate      DateTime?
+  reason            String?
+  supportingDoc     String?        @db.Text
+  approvalStatus    ApprovalStatus @default(PENDING)
+  requestedById     String
+  approvedById      String?
+  approvedAt        DateTime?
+  approvalRemarks   String?
+  status            PrStatus       @default(PENDING_APPROVAL)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  order           Order?                @relation(fields: [orderId], references: [id])
+  preferredVendor Vendor?               @relation(fields: [preferredVendorId], references: [id])
+  requestedBy     User                  @relation("PrRequestedBy", fields: [requestedById], references: [id])
+  items           PurchaseRequestItem[]
+  purchaseOrders  PurchaseOrder[]
+
+  @@index([orderId])
+  @@index([approvalStatus])
+  @@index([status])
+}
+
+enum PrStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  REVISION_REQUESTED
+  PO_CREATED
+}
+
+model PurchaseRequestItem {
+  id                String  @id @default(uuid())
+  purchaseRequestId String
+  itemId            String?
+  partCode          String
+  partDescription   String
+  requiredQty       Decimal @db.Decimal(15, 2)
+  availableQty      Decimal @db.Decimal(15, 2) @default(0)
+  deficiencyQty     Decimal @db.Decimal(15, 2)
+  unit              String  @default("PCS")
+
+  purchaseRequest PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
+  item            Item?           @relation(fields: [itemId], references: [id])
+
+  @@index([purchaseRequestId])
+  @@index([itemId])
+}
+
+model PurchaseOrder {
+  id                   String    @id @default(uuid())
+  poNumber             String    @unique
+  purchaseRequestId    String?
+  vendorId             String
+  orderDate            DateTime  @default(now())
+  expectedDeliveryDate DateTime?
+  paymentTerms         String?
+  currency             String    @default("INR")
+  subtotal             Decimal   @db.Decimal(15, 2) @default(0)
+  taxAmount            Decimal   @db.Decimal(15, 2) @default(0)
+  totalAmount          Decimal   @db.Decimal(15, 2) @default(0)
+  notes                String?   @db.Text
+  status               PoStatus  @default(ISSUED)
+  createdById          String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  purchaseRequest PurchaseRequest?    @relation(fields: [purchaseRequestId], references: [id])
+  vendor          Vendor              @relation(fields: [vendorId], references: [id])
+  createdBy       User                @relation("PoCreatedBy", fields: [createdById], references: [id])
+  items           PurchaseOrderItem[]
+  goodsReceipts   GoodsReceipt[]
+
+  @@index([vendorId])
+  @@index([status])
+  @@index([orderDate])
+}
+
+enum PoStatus {
+  ISSUED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+model PurchaseOrderItem {
+  id              String  @id @default(uuid())
+  purchaseOrderId String
+  itemId          String?
+  partCode        String
+  partDescription String
+  quantity        Decimal @db.Decimal(15, 2)
+  receivedQty     Decimal @db.Decimal(15, 2) @default(0)
+  unit            String  @default("PCS")
+  unitPrice       Decimal @db.Decimal(15, 2)
+  taxRate         Decimal @db.Decimal(5, 2) @default(0)
+  lineTotal       Decimal @db.Decimal(15, 2)
+
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  item          Item?              @relation(fields: [itemId], references: [id])
+  grnItems      GoodsReceiptItem[]
+
+  @@index([purchaseOrderId])
+  @@index([itemId])
+}
+
+model GoodsReceipt {
+  id              String   @id @default(uuid())
+  grnNumber       String   @unique
+  purchaseOrderId String
+  vendorId        String
+  invoiceNumber   String
+  receivedDate    DateTime @default(now())
+  notes           String?
+  receivedById    String
+  createdAt       DateTime @default(now())
+
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id])
+  vendor        Vendor             @relation(fields: [vendorId], references: [id])
+  receivedBy    User               @relation("GrnReceivedBy", fields: [receivedById], references: [id])
+  items         GoodsReceiptItem[]
+
+  @@index([purchaseOrderId])
+  @@index([vendorId])
+  @@index([receivedDate])
+}
+
+model GoodsReceiptItem {
+  id                String  @id @default(uuid())
+  goodsReceiptId    String
+  poItemId          String?
+  itemId            String?
+  partCode          String
+  partDescription   String
+  receivedQty       Decimal @db.Decimal(15, 2)
+  acceptedQty       Decimal @db.Decimal(15, 2)
+  rejectedQty       Decimal @db.Decimal(15, 2) @default(0)
+  batchNumber       String?
+  inspectionRemarks String?
+  unit              String  @default("PCS")
+
+  goodsReceipt GoodsReceipt       @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  poItem       PurchaseOrderItem? @relation(fields: [poItemId], references: [id])
+  item         Item?              @relation(fields: [itemId], references: [id])
+
+  @@index([goodsReceiptId])
+  @@index([itemId])
+}
+
+model ProductBom {
+  id              String   @id @default(uuid())
+  finishedItemId  String
+  componentItemId String
+  requiredQty     Decimal  @db.Decimal(15, 4)
+  unit            String   @default("PCS")
+  wastagePercent  Decimal  @db.Decimal(5, 2) @default(0)
+  version         String   @default("v1.0")
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  finishedItem  Item @relation("BomFinishedItem", fields: [finishedItemId], references: [id], onDelete: Cascade)
+  componentItem Item @relation("BomComponentItem", fields: [componentItemId], references: [id])
+
+  @@unique([finishedItemId, componentItemId, version])
+  @@index([finishedItemId])
+  @@index([componentItemId])
+}
+
+model ProductionOrder {
+  id                     String           @id @default(uuid())
+  productionNumber       String           @unique
+  orderId                String
+  orderItemId            String?
+  itemId                 String?
+  partCode               String
+  productDescription     String
+  plannedQty             Decimal          @db.Decimal(15, 2)
+  producedQty            Decimal          @db.Decimal(15, 2) @default(0)
+  rejectedQty            Decimal          @db.Decimal(15, 2) @default(0)
+  remainingQty           Decimal          @db.Decimal(15, 2)
+  deliveryDate           DateTime?
+  packingInstructions    String?          @db.Text
+  specialInstructions    String?          @db.Text
+  startDate              DateTime?
+  expectedCompletionDate DateTime?
+  actualCompletionDate   DateTime?
+  materialsIssued        Boolean          @default(false)
+  status                 ProductionStatus @default(MATERIAL_PENDING)
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  order              Order                           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem          OrderItem?                      @relation(fields: [orderItemId], references: [id])
+  item               Item?                           @relation(fields: [itemId], references: [id])
+  materials          ProductionMaterialRequirement[]
+  qualityInspections QualityInspection[]
+
+  @@index([orderId])
+  @@index([itemId])
+  @@index([status])
+}
+
+enum ProductionStatus {
+  PENDING
+  PLANNED
+  MATERIAL_PENDING
+  READY_TO_START
+  IN_PROGRESS
+  ON_HOLD
+  QUALITY_INSPECTION
+  COMPLETED
+}
+
+model ProductionMaterialRequirement {
+  id                String  @id @default(uuid())
+  productionOrderId String
+  itemId            String?
+  partCode          String
+  partDescription   String
+  requiredQty       Decimal @db.Decimal(15, 4)
+  issuedQty         Decimal @db.Decimal(15, 4) @default(0)
+  unit              String  @default("PCS")
+
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  item            Item?           @relation(fields: [itemId], references: [id])
+
+  @@index([productionOrderId])
+  @@index([itemId])
+}
+
+model QualityInspection {
+  id                String   @id @default(uuid())
+  inspectionNumber  String   @unique
+  productionOrderId String
+  itemId            String?
+  partCode          String
+  inspectedQty      Decimal  @db.Decimal(15, 2)
+  acceptedQty       Decimal  @db.Decimal(15, 2)
+  rejectedQty       Decimal  @db.Decimal(15, 2) @default(0)
+  inspectionDate    DateTime @default(now())
+  inspectorId       String
+  remarks           String?
+  reportNotes       String?  @db.Text
+  status            QcStatus @default(PASSED)
+  createdAt         DateTime @default(now())
+
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  item            Item?           @relation(fields: [itemId], references: [id])
+  inspector       User            @relation("QcInspector", fields: [inspectorId], references: [id])
+
+  @@index([productionOrderId])
+  @@index([status])
+  @@index([inspectionDate])
+}
+
+enum QcStatus {
+  PASSED
+  PARTIAL
+  FAILED
+}
+
+model Dispatch {
+  id                    String         @id @default(uuid())
+  dispatchNumber        String         @unique
+  orderId               String
+  customerId            String
+  dispatchDate          DateTime       @default(now())
+  packingInstructions   String?        @db.Text
+  transporter           String?
+  vehicleNumber         String?
+  ewayBillNumber        String?
+  deliveryChallanNumber String?
+  trackingDetails       String?
+  status                DispatchStatus @default(PACKING)
+  dispatchedById        String
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  order                Order                 @relation(fields: [orderId], references: [id])
+  customer             Customer              @relation(fields: [customerId], references: [id])
+  dispatchedBy         User                  @relation("DispatchCreatedBy", fields: [dispatchedById], references: [id])
+  items                DispatchItem[]
+  deliveryConfirmation DeliveryConfirmation?
+
+  @@index([orderId])
+  @@index([customerId])
+  @@index([status])
+}
+
+enum DispatchStatus {
+  PACKING
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+}
+
+model DispatchItem {
+  id          String  @id @default(uuid())
+  dispatchId  String
+  orderItemId String?
+  itemId      String?
+  partCode    String
+  description String
+  quantity    Decimal @db.Decimal(15, 2)
+  unit        String  @default("PCS")
+
+  dispatch  Dispatch   @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+  orderItem OrderItem? @relation(fields: [orderItemId], references: [id])
+  item      Item?      @relation(fields: [itemId], references: [id])
+
+  @@index([dispatchId])
+}
+
+model DeliveryConfirmation {
+  id              String   @id @default(uuid())
+  dispatchId      String   @unique
+  deliveredAt     DateTime @default(now())
+  receivedByName  String?
+  proofOfDelivery String?  @db.Text
+  remarks         String?
+  confirmedById   String
+  createdAt       DateTime @default(now())
+
+  dispatch    Dispatch @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+  confirmedBy User     @relation("DeliveryConfirmedBy", fields: [confirmedById], references: [id])
+}
+
+model ApprovalLog {
+  id           String   @id @default(uuid())
+  entityType   String   // LEAD, QUOTATION, SALES_ORDER, PURCHASE_REQUEST
+  entityId     String
+  entityNumber String?
+  action       String   // SUBMITTED, APPROVED, REJECTED, REVISION_REQUESTED
+  remarks      String?
+  actedById    String
+  createdAt    DateTime @default(now())
+
+  actedBy User @relation(fields: [actedById], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([actedById])
+  @@index([createdAt])
 }

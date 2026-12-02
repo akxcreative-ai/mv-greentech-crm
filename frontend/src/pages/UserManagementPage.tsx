@@ -20,7 +20,17 @@ const userSchema = z.object({
   lastName: z.string().min(1, 'Last name is required'),
   email: z.string().email('Valid email is required'),
   phone: z.string().optional(),
-  role: z.enum(['DIRECTOR', 'SALES_HEAD', 'SALESPERSON', 'ADMINISTRATOR']),
+  role: z.enum([
+    'DIRECTOR',
+    'SALES_HEAD',
+    'SALESPERSON',
+    'ADMINISTRATOR',
+    'CUSTOMER_SUPPORT',
+    'PURCHASE_STORES',
+    'PRODUCTION',
+    'QUALITY',
+    'DISPATCH',
+  ]),
   password: z.string().min(6, 'Password must be at least 6 characters').optional().or(z.literal('')),
 });
 
@@ -330,9 +340,14 @@ export const UserManagementPage: React.FC = () => {
           />
 
           <Select label="Role / Permission Level" {...register('role')}>
-            <option value="SALESPERSON">Salesperson (Direct field rep)</option>
-            <option value="SALES_HEAD">Sales Head (Manager & Team Supervisor)</option>
-            <option value="DIRECTOR">Director (Executive Access)</option>
+            <option value="SALESPERSON">Salesperson (CRM Field & Leads)</option>
+            <option value="CUSTOMER_SUPPORT">Customer Support (Quotation Prep)</option>
+            <option value="SALES_HEAD">Sales Head (CRM Team Supervisor)</option>
+            <option value="PURCHASE_STORES">Purchase & Stores (Inventory, PR, PO, GRN)</option>
+            <option value="PRODUCTION">Production (BOM & Factory Orders)</option>
+            <option value="QUALITY">Quality Control (QC Inspection)</option>
+            <option value="DISPATCH">Dispatch & Logistics (Packing & Delivery)</option>
+            <option value="DIRECTOR">Director (All Approvals & Overview)</option>
             <option value="ADMINISTRATOR">Administrator (Full System Control)</option>
           </Select>
 

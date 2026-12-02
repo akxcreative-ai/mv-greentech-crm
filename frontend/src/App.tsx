@@ -34,6 +34,13 @@ import { AuditLogsPage } from './pages/AuditLogsPage';
 import { MastersPage } from './pages/MastersPage';
 import { LiveTrackingPage } from './pages/LiveTrackingPage';
 import { TrainingMaterialsPage } from './pages/TrainingMaterialsPage';
+import { ErpDashboardPage } from './pages/erp/ErpDashboardPage';
+import { InventoryPage } from './pages/erp/InventoryPage';
+import { PurchaseStoresPage } from './pages/erp/PurchaseStoresPage';
+import { ProductionPage } from './pages/erp/ProductionPage';
+import { QualityControlPage } from './pages/erp/QualityControlPage';
+import { DispatchPage } from './pages/erp/DispatchPage';
+import { ErpReportsPage } from './pages/erp/ErpReportsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -115,6 +122,66 @@ export function App() {
               <Route path="quotations/:id" element={<QuotationDetailPage />} />
               <Route path="orders" element={<OrdersPage />} />
               <Route path="training" element={<TrainingMaterialsPage />} />
+
+              {/* Supply Chain & ERP Module Routes (Strict Least-Privilege Access) */}
+              <Route
+                path="erp/dashboard"
+                element={
+                  <ProtectedRoute
+                    allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'PURCHASE_STORES', 'PRODUCTION', 'QUALITY', 'DISPATCH']}
+                  >
+                    <ErpDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="erp/inventory"
+                element={
+                  <ProtectedRoute allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'PURCHASE_STORES', 'PRODUCTION', 'QUALITY', 'DISPATCH']}>
+                    <InventoryPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="erp/purchase"
+                element={
+                  <ProtectedRoute allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'PURCHASE_STORES']}>
+                    <PurchaseStoresPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="erp/production"
+                element={
+                  <ProtectedRoute allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'PRODUCTION', 'QUALITY', 'PURCHASE_STORES']}>
+                    <ProductionPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="erp/quality"
+                element={
+                  <ProtectedRoute allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'QUALITY', 'PRODUCTION', 'DISPATCH']}>
+                    <QualityControlPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="erp/dispatch"
+                element={
+                  <ProtectedRoute allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'DISPATCH', 'QUALITY']}>
+                    <DispatchPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="erp/reports"
+                element={
+                  <ProtectedRoute allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'PURCHASE_STORES']}>
+                    <ErpReportsPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="targets" element={<SalesTargetsPage />} />
               <Route
                 path="reports"
