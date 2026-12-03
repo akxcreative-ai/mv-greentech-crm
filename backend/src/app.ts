@@ -32,6 +32,7 @@ import erpProductionRoutes from './routes/erpProduction.routes';
 import erpDispatchRoutes from './routes/erpDispatch.routes';
 import erpDashboardRoutes from './routes/erpDashboard.routes';
 import paymentRoutes from './routes/payment.routes';
+import portalRoutes from './routes/portal.routes';
 
 const app = express();
 
@@ -56,6 +57,8 @@ app.use(limiter);
 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: { success: false, error: 'Too many attempts. Try again later.' } });
 
+const portalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, message: { success: false, error: 'Too many requests. Try again later.' } });
+
 // Parsing
 app.use(express.json({ limit: '35mb' }));
 app.use(express.urlencoded({ extended: true, limit: '35mb' }));
@@ -74,6 +77,7 @@ app.get('/api/health', (_req, res) => {
 // Routes (Mounted at both /api/v1 and /v1 for complete client compatibility)
 const registerRoutes = (prefix: string) => {
   app.use(`${prefix}/auth`, authLimiter, authRoutes);
+  app.use(`${prefix}/portal`, portalLimiter, portalRoutes);
   app.use(`${prefix}/users`, userRoutes);
   app.use(`${prefix}/customers`, customerRoutes);
   app.use(`${prefix}/leads`, leadRoutes);

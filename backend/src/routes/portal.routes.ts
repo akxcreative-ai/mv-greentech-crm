@@ -1,0 +1,643 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
+import { z } from 'zod';
+import { prisma } from '../lib/prisma';
+import { validate } from '../middleware/validate';
+import { signPortalToken, verifyPortalToken } from '../middleware/portalAuth';
+import { sendEmail } from '../lib/email.service';
+import { generateSequentialNumber, notifyRoles } from '../lib/erp.helpers';
+
+/**
+ * Customer portal API (crm.mvgreentech.com)
+ * Mounted at /api/v1/portal. Everything except register / login / password
+ * reset requires a portal token (see middleware/portalAuth.ts) and is scoped
+ * to the logged-in customer's own record.
+ */
+const router = Router();
+
+const PORTAL_URL = (process.env.PORTAL_URL || 'https://crm.mvgreentech.com').replace(/\/$/, '');
+const STAFF_URL = process.env.STAFF_CRM_URL || 'https://mvgreentechcrm.in';
+const GST_RATE = Number(process.env.PORTAL_GST_RATE || 18);
+// Item Master prices are only exposed to portal users when explicitly enabled.
+const SHOW_PRICES = process.env.PORTAL_SHOW_PRICES === 'true';
+
+const BILL_FROM = {
+  name: 'MV Greentech Pvt. Ltd',
+  address: 'Plot no 78, Sector 59, Pragati Vihar, Industrial area, Faridabad, Haryana, 121004',
+  gstin: '06AARCM3315J1ZA',
+};
+
+const esc = (s: unknown) =>
+  String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const sha256 = (v: string) => crypto.createHash('sha256').update(v).digest('hex');
+
+function emailShell(title: string, bodyHtml: string, cta?: { label: string; url: string }): string {
+  return `
+  <div style="font-family:Arial,'Segoe UI',sans-serif;max-width:580px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#fff">
+    <div style="border-bottom:2px solid #064e3b;padding-bottom:12px;margin-bottom:18px">
+      <h2 style="color:#064e3b;margin:0;font-size:18px">MV GREENTECH PVT LTD</h2>
+      <p style="color:#64748b;font-size:11px;margin:4px 0 0">Customer Portal</p>
+    </div>
+    <p style="font-size:15px;font-weight:700;color:#064e3b;margin:0 0 10px">${esc(title)}</p>
+    <div style="font-size:13px;color:#334155;line-height:1.6">${bodyHtml}</div>
+    ${cta ? `<div style="text-align:center;margin:20px 0"><a href="${esc(cta.url)}" style="display:inline-block;background:#059669;color:#fff;text-decoration:none;font-weight:700;font-size:13px;padding:10px 22px;border-radius:8px">${esc(cta.label)}</a></div>` : ''}
+    <p style="font-size:11px;color:#94a3b8;text-align:center;margin:18px 0 0;border-top:1px solid #f1f5f9;padding-top:12px">Automated message from MV Greentech Pvt. Ltd</p>
+  </div>`;
+}
+
+// Fire-and-forget: a failed email must never fail the request.
+function mail(to: string, subject: string, html: string): void {
+  void sendEmail({ to, subject, html }).catch((e: any) => console.warn('[Portal] email failed:', e?.message));
+}
+
+const money = (n: number) => Math.round(n * 100) / 100;
+
+// ─── Validation schemas ────────────────────────────────────
+
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+
+const contactSchema = z.object({
+  name: z.string().trim().min(1, 'Contact person name is required').max(120),
+  designation: z.string().trim().max(120).optional().default(''),
+  mobile: z.string().trim().min(6, 'Contact number is required').max(20),
+  email: z.string().trim().toLowerCase().email('Valid contact email is required'),
+});
+
+const registerSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Name of customer is required').max(200),
+    contacts: z.array(contactSchema).min(1, 'Add at least one contact person').max(10),
+    billingAddress: z.string().trim().min(5, 'Billing address is required').max(500),
+    city: z.string().trim().min(1, 'City is required').max(100),
+    district: z.string().trim().min(1, 'District is required').max(100),
+    state: z.string().trim().min(1, 'State / Province is required').max(100),
+    country: z.string().trim().min(1, 'Country is required').max(100),
+    postalCode: z.string().trim().min(3, 'PIN / ZIP code is required').max(12),
+    gstin: z.string().trim().toUpperCase().optional().default(''),
+    pan: z.string().trim().toUpperCase().optional().default(''),
+    turnovers: z
+      .array(
+        z.object({
+          year: z.string().trim().min(1).max(20),
+          amount: z.coerce.number().min(0),
+          currency: z.enum(['INR', 'USD']),
+        })
+      )
+      .max(2)
+      .optional()
+      .default([]),
+    password: z.string().min(8, 'Password must be at least 8 characters').max(100),
+  })
+  .superRefine((v, ctx) => {
+    const india = v.country.trim().toLowerCase() === 'india';
+    if (india && !v.gstin) ctx.addIssue({ code: 'custom', path: ['gstin'], message: 'GSTIN is required for Indian customers' });
+    if (india && !v.pan) ctx.addIssue({ code: 'custom', path: ['pan'], message: 'PAN is required for Indian customers' });
+    if (v.gstin && !GSTIN_RE.test(v.gstin)) ctx.addIssue({ code: 'custom', path: ['gstin'], message: 'Invalid GSTIN format' });
+    if (v.pan && !PAN_RE.test(v.pan)) ctx.addIssue({ code: 'custom', path: ['pan'], message: 'Invalid PAN format' });
+  });
+
+const loginSchema = z.object({
+  loginId: z.string().trim().min(1, 'Customer user ID is required'),
+  password: z.string().min(1, 'Password is required'),
+});
+
+const ATTACHMENT_MAX_CHARS = 7_000_000; // ~5 MB file as base64
+const ATTACHMENT_TYPES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/msword',
+  'application/vnd.ms-excel',
+];
+
+const orderSchema = z.object({
+  customerPoNumber: z.string().trim().max(60).optional().default(''),
+  currency: z.enum(['INR', 'USD']),
+  deliveryTerms: z.enum(['Ex works', 'Freight Paid']),
+  notes: z.string().trim().max(2000).optional().default(''),
+  items: z
+    .array(
+      z.object({
+        itemId: z.string().min(1),
+        quantity: z.coerce.number().positive('Quantity must be greater than 0').max(10_000_000),
+        unitPrice: z.coerce.number().min(0).max(1_000_000_000).optional(),
+        deliveryDate: z.string().min(1, 'Delivery date is required'),
+      })
+    )
+    .min(1, 'Add at least one product')
+    .max(50),
+  attachment: z
+    .object({
+      name: z.string().trim().min(1).max(200),
+      type: z.string(),
+      data: z.string().max(ATTACHMENT_MAX_CHARS, 'Attachment must be under 5 MB'),
+    })
+    .optional(),
+});
+
+const quoteRequestSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        itemId: z.string().optional(),
+        description: z.string().trim().max(300).optional().default(''),
+        quantity: z.coerce.number().positive().max(10_000_000),
+      })
+    )
+    .min(1, 'Add at least one product')
+    .max(50),
+  message: z.string().trim().max(2000).optional().default(''),
+});
+
+// ─── Public: register / login / reset ──────────────────────
+
+router.post('/register', validate(registerSchema), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const b = req.body as z.infer<typeof registerSchema>;
+    const loginId = b.contacts[0].email;
+
+    const [dupAccount, dupGst] = await Promise.all([
+      prisma.customerAccount.findUnique({ where: { loginId } }),
+      b.gstin ? prisma.customer.findFirst({ where: { gstNumber: b.gstin }, select: { id: true } }) : Promise.resolve(null),
+    ]);
+    if (dupAccount || dupGst) {
+      // Deliberately vague: do not reveal whether an existing customer holds this GSTIN.
+      res.status(409).json({
+        success: false,
+        error: 'This email or GSTIN is already registered. Please log in, or contact MV Greentech sales if you need help.',
+      });
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(b.password, 10);
+
+    let created: { customerId: string; customerCode: string } | null = null;
+    for (let attempt = 0; attempt < 3 && !created; attempt++) {
+      const customerCode = await generateSequentialNumber(
+        'MVC',
+        async (prefix) => {
+          const last = await prisma.customer.findFirst({
+            where: { customerCode: { startsWith: `${prefix}-` } },
+            orderBy: { customerCode: 'desc' },
+            select: { customerCode: true },
+          });
+          return last?.customerCode || null;
+        },
+        false
+      );
+      try {
+        const customer = await prisma.customer.create({
+          data: {
+            customerCode,
+            name: b.name,
+            address: b.billingAddress,
+            city: b.city,
+            district: b.district,
+            state: b.state,
+            country: b.country,
+            postalCode: b.postalCode,
+            gstNumber: b.gstin || null,
+            panNumber: b.pan || null,
+            registeredViaPortal: true,
+            contacts: {
+              create: b.contacts.map((c, i) => ({
+                name: c.name,
+                designation: c.designation || null,
+                mobile: c.mobile,
+                email: c.email,
+                isPrimary: i === 0,
+              })),
+            },
+            turnovers: { create: b.turnovers.map((t) => ({ year: t.year, amount: t.amount, currency: t.currency })) },
+            portalAccount: { create: { loginId, passwordHash } },
+          },
+          include: { portalAccount: true },
+        });
+        created = { customerId: customer.id, customerCode };
+        const token = signPortalToken({ accountId: customer.portalAccount!.id, customerId: customer.id, loginId });
+
+        mail(
+          loginId,
+          'Welcome to MV Greentech Customer Portal',
+          emailShell(
+            'Registration successful',
+            `<p>Dear ${esc(b.contacts[0].name)},</p>
+             <p>Thank you for registering <b>${esc(b.name)}</b>. Your customer code is <b>${esc(customerCode)}</b>.</p>
+             <p>Your user ID is <b>${esc(loginId)}</b>. You can now place purchase orders and request quotations online.</p>`,
+            { label: 'Open Customer Portal', url: `${PORTAL_URL}/portal/login` }
+          )
+        );
+        void notifyRoles(['DIRECTOR', 'ADMINISTRATOR', 'SALES_HEAD'], {
+          title: 'New customer registered via portal',
+          message: `${b.name} (${customerCode}) self-registered on the customer portal. Contact: ${b.contacts[0].name}, ${b.contacts[0].mobile}. Please review the details.`,
+          type: 'PORTAL_REGISTRATION',
+          metadata: { customerId: customer.id },
+          sendEmailAlert: true,
+          actionUrl: `${STAFF_URL}/customers/${customer.id}`,
+        });
+
+        res.status(201).json({ success: true, data: { token, customerCode, customerId: customer.id } });
+      } catch (e: any) {
+        // P2002 on customerCode = race with another registration; retry with a fresh code.
+        if (e?.code === 'P2002' && String(e?.meta?.target || '').includes('customerCode')) continue;
+        throw e;
+      }
+    }
+    if (!created) {
+      res.status(503).json({ success: false, error: 'Could not complete registration. Please try again.' });
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/login', validate(loginSchema), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { loginId, password } = req.body as z.infer<typeof loginSchema>;
+    const id = loginId.toLowerCase();
+
+    // User ID is the registered email; the customer code (e.g. MVC-0001) also works.
+    const account = await prisma.customerAccount.findFirst({
+      where: {
+        OR: [{ loginId: id }, { customer: { customerCode: { equals: loginId, mode: 'insensitive' } } }],
+      },
+      include: { customer: { select: { id: true, name: true, customerCode: true, isActive: true } } },
+    });
+
+    const ok = account ? await bcrypt.compare(password, account.passwordHash) : false;
+    if (!account || !ok) {
+      res.status(401).json({ success: false, error: 'Invalid user ID or password' });
+      return;
+    }
+    if (!account.isActive || !account.customer.isActive) {
+      res.status(403).json({ success: false, error: 'Your account is deactivated. Please contact MV Greentech.' });
+      return;
+    }
+
+    await prisma.customerAccount.update({ where: { id: account.id }, data: { lastLogin: new Date() } });
+    const token = signPortalToken({ accountId: account.id, customerId: account.customerId, loginId: account.loginId });
+    res.json({
+      success: true,
+      data: { token, customer: { id: account.customer.id, name: account.customer.name, customerCode: account.customer.customerCode } },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/forgot-password',
+  validate(z.object({ loginId: z.string().trim().min(1, 'Enter your user ID') })),
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const id = String(req.body.loginId).toLowerCase();
+      const account = await prisma.customerAccount.findFirst({
+        where: { OR: [{ loginId: id }, { customer: { customerCode: { equals: req.body.loginId, mode: 'insensitive' } } }] },
+      });
+      if (account && account.isActive) {
+        const token = crypto.randomBytes(32).toString('hex');
+        await prisma.customerAccount.update({
+          where: { id: account.id },
+          data: { resetTokenHash: sha256(token), resetExpiresAt: new Date(Date.now() + 60 * 60 * 1000) },
+        });
+        mail(
+          account.loginId,
+          'Reset your MV Greentech portal password',
+          emailShell(
+            'Password reset request',
+            '<p>We received a request to reset your password. This link is valid for 1 hour. If you did not ask for this, you can ignore this email.</p>',
+            { label: 'Reset password', url: `${PORTAL_URL}/portal/reset-password?token=${token}` }
+          )
+        );
+      }
+      // Same response either way so user IDs cannot be probed.
+      res.json({ success: true, message: 'If this user ID exists, a reset link has been sent to the registered email.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/reset-password',
+  validate(z.object({ token: z.string().min(10), password: z.string().min(8, 'Password must be at least 8 characters').max(100) })),
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const account = await prisma.customerAccount.findFirst({
+        where: { resetTokenHash: sha256(req.body.token), resetExpiresAt: { gt: new Date() } },
+      });
+      if (!account) {
+        res.status(400).json({ success: false, error: 'This reset link is invalid or has expired. Please request a new one.' });
+        return;
+      }
+      await prisma.customerAccount.update({
+        where: { id: account.id },
+        data: { passwordHash: await bcrypt.hash(req.body.password, 10), resetTokenHash: null, resetExpiresAt: null },
+      });
+      res.json({ success: true, message: 'Password updated. You can now log in.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ─── Authenticated (customer only) ─────────────────────────
+
+router.use(verifyPortalToken);
+
+router.get('/me', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const customer = await prisma.customer.findUnique({
+      where: { id: req.portal!.customerId },
+      include: { contacts: { orderBy: { isPrimary: 'desc' } }, turnovers: true },
+    });
+    if (!customer) {
+      res.status(404).json({ success: false, error: 'Customer not found' });
+      return;
+    }
+    const india = (customer.country || '').trim().toLowerCase() === 'india';
+    res.json({
+      success: true,
+      data: {
+        customer,
+        loginId: req.portal!.loginId,
+        config: { gstRate: india ? GST_RATE : 0, showPrices: SHOW_PRICES, billFrom: BILL_FROM },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Product picker: code + description only (prices only if PORTAL_SHOW_PRICES=true; never cost).
+router.get('/items', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const items = await prisma.item.findMany({
+      where: {
+        status: 'ACTIVE',
+        ...(search
+          ? {
+              OR: [
+                { itemCode: { contains: search, mode: 'insensitive' } },
+                { productName: { contains: search, mode: 'insensitive' } },
+                { description: { contains: search, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { itemCode: 'asc' },
+      take: 30,
+      select: { id: true, itemCode: true, productName: true, description: true, unit: true, currency: true, standardPrice: true },
+    });
+    res.json({
+      success: true,
+      data: items.map(({ standardPrice, ...rest }) => ({
+        ...rest,
+        ...(SHOW_PRICES ? { standardPrice: standardPrice ? Number(standardPrice) : null } : {}),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/orders', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const orders = await prisma.order.findMany({
+      where: { customerId: req.portal!.customerId, source: 'PORTAL' },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: {
+        id: true, orderNumber: true, customerPoNumber: true, orderDate: true, deliveryDate: true, currency: true,
+        totalAmount: true, status: true, approvalStatus: true, deliveryTerms: true,
+        items: { select: { partCode: true, description: true, quantity: true, unitPrice: true, lineTotal: true, deliveryDate: true } },
+      },
+    });
+    res.json({ success: true, data: orders });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/orders', validate(orderSchema), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const b = req.body as z.infer<typeof orderSchema>;
+    const customer = await prisma.customer.findUnique({
+      where: { id: req.portal!.customerId },
+      include: { contacts: { where: { isPrimary: true }, take: 1 } },
+    });
+    if (!customer || !customer.isActive) {
+      res.status(403).json({ success: false, error: 'Account not active' });
+      return;
+    }
+
+    let attachmentMime = '';
+    if (b.attachment) {
+      const m = /^data:([^;]+);base64,/.exec(b.attachment.data);
+      attachmentMime = m?.[1] || b.attachment.type;
+      if (!ATTACHMENT_TYPES.includes(attachmentMime)) {
+        res.status(400).json({ success: false, error: 'Attachment must be a PDF, image, Word or Excel file' });
+        return;
+      }
+    }
+
+    // Always build from the Item Master on the server; the client only supplies item IDs.
+    const ids = [...new Set(b.items.map((i) => i.itemId))];
+    const dbItems = await prisma.item.findMany({ where: { id: { in: ids }, status: 'ACTIVE' } });
+    const byId = new Map(dbItems.map((i) => [i.id, i]));
+
+    const lines: Array<{
+      itemId: string; partCode: string; description: string; quantity: number; unit: string;
+      unitPrice: number; lineTotal: number; deliveryDate: Date;
+    }> = [];
+    for (const [idx, l] of b.items.entries()) {
+      const item = byId.get(l.itemId);
+      if (!item) {
+        res.status(400).json({ success: false, error: `Line ${idx + 1}: product not found or no longer available` });
+        return;
+      }
+      let price = l.unitPrice;
+      if (price === undefined && SHOW_PRICES && item.standardPrice !== null && item.currency === b.currency) {
+        price = Number(item.standardPrice);
+      }
+      if (price === undefined) {
+        res.status(400).json({ success: false, error: `Line ${idx + 1}: enter the price per piece for ${item.itemCode}` });
+        return;
+      }
+      const dd = new Date(l.deliveryDate);
+      if (isNaN(dd.getTime())) {
+        res.status(400).json({ success: false, error: `Line ${idx + 1}: invalid delivery date` });
+        return;
+      }
+      lines.push({
+        itemId: item.id,
+        partCode: item.itemCode,
+        description: item.productName ? `${item.productName} — ${item.description}` : item.description,
+        quantity: l.quantity,
+        unit: item.unit || 'PCS',
+        unitPrice: price,
+        lineTotal: money(price * l.quantity),
+        deliveryDate: dd,
+      });
+    }
+
+    const subtotal = money(lines.reduce((s, l) => s + l.lineTotal, 0));
+    const freight = 0; // confirmed by MV Greentech during approval when "Freight Paid"
+    const india = (customer.country || '').trim().toLowerCase() === 'india';
+    const gst = india ? money(((subtotal + freight) * GST_RATE) / 100) : 0;
+    const total = money(subtotal + freight + gst);
+    const earliest = new Date(Math.min(...lines.map((l) => l.deliveryDate.getTime())));
+
+    const order = await prisma.$transaction(async (tx) => {
+      const orderNumber = await generateSequentialNumber('ORD', async (prefix) => {
+        const last = await tx.order.findFirst({
+          where: { orderNumber: { startsWith: prefix } },
+          orderBy: { orderNumber: 'desc' },
+          select: { orderNumber: true },
+        });
+        return last?.orderNumber || null;
+      });
+      return tx.order.create({
+        data: {
+          orderNumber,
+          customerId: customer.id,
+          customerPoNumber: b.customerPoNumber || null,
+          deliveryDate: earliest,
+          currency: b.currency,
+          subtotalAmount: subtotal,
+          freightAmount: freight,
+          gstAmount: gst,
+          totalAmount: total,
+          status: 'PENDING_APPROVAL',
+          erpStatus: 'PENDING_APPROVAL',
+          approvalStatus: 'PENDING',
+          deliveryTerms: b.deliveryTerms,
+          notes: b.notes || null,
+          source: 'PORTAL',
+          hasAttachment: Boolean(b.attachment),
+          items: { create: lines },
+          ...(b.attachment
+            ? { attachments: { create: [{ name: b.attachment.name, mimeType: attachmentMime, data: b.attachment.data }] } }
+            : {}),
+        },
+        select: { id: true, orderNumber: true },
+      });
+    });
+
+    const primary = customer.contacts[0];
+    if (primary?.email) {
+      mail(
+        primary.email,
+        `Order received — ${order.orderNumber}`,
+        emailShell(
+          'Order confirmation',
+          `<p>Dear ${esc(primary.name)},</p>
+           <p>We have received your purchase order <b>${esc(order.orderNumber)}</b>${b.customerPoNumber ? ` (your PO: ${esc(b.customerPoNumber)})` : ''}.</p>
+           <p>Total: <b>${esc(b.currency)} ${total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</b> &middot; ${lines.length} line item(s) &middot; ${esc(b.deliveryTerms)}.</p>
+           <p>Our team will review and confirm it shortly. You will be notified once it is approved.</p>`,
+          { label: 'View my orders', url: `${PORTAL_URL}/portal/orders` }
+        )
+      );
+    }
+    void notifyRoles(['DIRECTOR', 'ADMINISTRATOR', 'SALES_HEAD'], {
+      title: 'New portal purchase order awaiting approval',
+      message: `${customer.name} placed order ${order.orderNumber} via the customer portal (${b.currency} ${total.toLocaleString('en-IN')}). Please review and approve.`,
+      type: 'PORTAL_ORDER',
+      metadata: { orderId: order.id },
+      sendEmailAlert: true,
+      actionUrl: `${STAFF_URL}/orders`,
+    });
+
+    res.status(201).json({ success: true, data: { id: order.id, orderNumber: order.orderNumber, subtotal, freight, gst, total } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/quotation-requests', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const rows = await prisma.portalQuotationRequest.findMany({
+      where: { customerId: req.portal!.customerId },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/quotation-requests', validate(quoteRequestSchema), async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const b = req.body as z.infer<typeof quoteRequestSchema>;
+    const customer = await prisma.customer.findUnique({
+      where: { id: req.portal!.customerId },
+      include: { contacts: { where: { isPrimary: true }, take: 1 } },
+    });
+    if (!customer || !customer.isActive) {
+      res.status(403).json({ success: false, error: 'Account not active' });
+      return;
+    }
+
+    const ids = [...new Set(b.items.map((i) => i.itemId).filter(Boolean) as string[])];
+    const dbItems = ids.length ? await prisma.item.findMany({ where: { id: { in: ids } } }) : [];
+    const byId = new Map(dbItems.map((i) => [i.id, i]));
+    const items = b.items.map((i) => {
+      const it = i.itemId ? byId.get(i.itemId) : undefined;
+      return {
+        itemId: it?.id || null,
+        partCode: it?.itemCode || null,
+        description: it ? it.productName || it.description : i.description,
+        quantity: i.quantity,
+      };
+    });
+    if (items.some((i) => !i.description)) {
+      res.status(400).json({ success: false, error: 'Each line needs a product or a description' });
+      return;
+    }
+
+    const requestNumber = await generateSequentialNumber('QR', async (prefix) => {
+      const last = await prisma.portalQuotationRequest.findFirst({
+        where: { requestNumber: { startsWith: prefix } },
+        orderBy: { requestNumber: 'desc' },
+        select: { requestNumber: true },
+      });
+      return last?.requestNumber || null;
+    });
+    const row = await prisma.portalQuotationRequest.create({
+      data: { requestNumber, customerId: customer.id, items, message: b.message || null },
+    });
+
+    const primary = customer.contacts[0];
+    if (primary?.email) {
+      mail(
+        primary.email,
+        `Quotation request received — ${requestNumber}`,
+        emailShell(
+          'Quotation request received',
+          `<p>Dear ${esc(primary.name)},</p><p>Your request <b>${esc(requestNumber)}</b> for ${items.length} product(s) has been sent to our sales team. We will get back to you with a quotation shortly.</p>`
+        )
+      );
+    }
+    void notifyRoles(['SALES_HEAD', 'DIRECTOR', 'ADMINISTRATOR'], {
+      title: 'New quotation request from customer portal',
+      message: `${customer.name} requested a quotation (${requestNumber}) for ${items.length} product(s).`,
+      type: 'PORTAL_QUOTATION_REQUEST',
+      metadata: { requestId: row.id, customerId: customer.id },
+      sendEmailAlert: true,
+      actionUrl: `${STAFF_URL}/customers/${customer.id}`,
+    });
+
+    res.status(201).json({ success: true, data: { id: row.id, requestNumber } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
