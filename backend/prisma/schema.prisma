@@ -106,6 +106,9 @@ model Customer {
   country         String?   @default("India")
   postalCode      String?
   gstNumber       String?
+  district        String?
+  panNumber       String?
+  registeredViaPortal Boolean @default(false)
   website         String?
   notes           String?
   accountOwnerId  String?
@@ -114,6 +117,9 @@ model Customer {
   updatedAt       DateTime  @updatedAt
 
   accountOwner User?       @relation("CustomerAccountOwner", fields: [accountOwnerId], references: [id])
+  portalAccount    CustomerAccount?
+  turnovers        CustomerTurnover[]
+  quotationRequests PortalQuotationRequest[]
   contacts     Contact[]
   dispatches   Dispatch[]
   leads        Lead[]
@@ -499,6 +505,11 @@ model Order {
   paymentTerms        String?
   deliveryTerms       String?
   notes               String?
+  source              String?        // 'PORTAL' for customer-portal POs
+  subtotalAmount      Decimal?       @db.Decimal(15, 2)
+  freightAmount       Decimal?       @db.Decimal(15, 2)
+  gstAmount           Decimal?       @db.Decimal(15, 2)
+  hasAttachment       Boolean        @default(false)
   createdById         String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
@@ -507,6 +518,7 @@ model Order {
   customer          Customer           @relation(fields: [customerId], references: [id])
   lead              Lead?              @relation(fields: [leadId], references: [id])
   items             OrderItem[]
+  attachments       OrderAttachment[]
   stockReservations StockReservation[]
   purchaseRequests  PurchaseRequest[]
   productionOrders  ProductionOrder[]
@@ -560,6 +572,7 @@ model OrderItem {
   unit          String   @default("PCS")
   unitPrice     Decimal  @db.Decimal(15, 2)
   lineTotal     Decimal  @db.Decimal(15, 2)
+  deliveryDate  DateTime?
 
   order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
   item             Item?             @relation(fields: [itemId], references: [id])
@@ -1311,4 +1324,63 @@ model CustomerPayment {
   @@index([orderId])
   @@index([status])
   @@index([submittedById])
+
+// ─── CUSTOMER PORTAL (crm.mvgreentech.com) ─────────────────
+
+model CustomerAccount {
+  id             String    @id @default(uuid())
+  customerId     String    @unique
+  loginId        String    @unique // primary contact email, lower-cased
+  passwordHash   String
+  isActive       Boolean   @default(true)
+  lastLogin      DateTime?
+  resetTokenHash String?
+  resetExpiresAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+}
+
+model CustomerTurnover {
+  id         String   @id @default(uuid())
+  customerId String
+  year       String
+  amount     Decimal  @db.Decimal(18, 2)
+  currency   String   @default("INR")
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+model PortalQuotationRequest {
+  id            String   @id @default(uuid())
+  requestNumber String   @unique
+  customerId    String
+  items         Json
+  message       String?  @db.Text
+  status        String   @default("NEW") // NEW | IN_PROGRESS | QUOTED | CLOSED
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([status])
+}
+
+// Kept in its own table so large base64 payloads never ride along with order list queries.
+model OrderAttachment {
+  id        String   @id @default(uuid())
+  orderId   String
+  name      String
+  mimeType  String
+  data      String   @db.Text
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
 }

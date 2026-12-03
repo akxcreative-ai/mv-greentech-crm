@@ -42,6 +42,7 @@ import { QualityControlPage } from './pages/erp/QualityControlPage';
 import { DispatchPage } from './pages/erp/DispatchPage';
 import { ErpReportsPage } from './pages/erp/ErpReportsPage';
 import { AccountsPaymentsPage } from './pages/AccountsPaymentsPage';
+import { portalRoutes, PORTAL_ONLY, PortalOnlyFallback } from './pages/portal/portalRoutes';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -54,6 +55,20 @@ const queryClient = new QueryClient({
 });
 
 export function App() {
+  // crm.mvgreentech.com: customer portal only. No staff auth provider, no staff routes.
+  if (PORTAL_ONLY) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <Routes>
+            {portalRoutes}
+            <Route path="*" element={<PortalOnlyFallback />} />
+          </Routes>
+        </BrowserRouter>
+      </QueryClientProvider>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
@@ -62,6 +77,9 @@ export function App() {
             {/* Public Auth & Access Denied Routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/unauthorized" element={<AccessDeniedPage />} />
+
+            {/* Customer portal (also reachable here for local development) */}
+            {portalRoutes}
 
             {/* Protected CRM App Layout */}
             <Route
