@@ -1324,6 +1324,7 @@ model CustomerPayment {
   @@index([orderId])
   @@index([status])
   @@index([submittedById])
+}
 
 // ─── CUSTOMER PORTAL (crm.mvgreentech.com) ─────────────────
 
