@@ -361,10 +361,15 @@ router.get('/me', async (req: Request, res: Response, next: NextFunction): Promi
       return;
     }
     const india = (customer.country || '').trim().toLowerCase() === 'india';
+    const account = await prisma.customerAccount.findUnique({
+      where: { customerId: req.portal!.customerId },
+      select: { createdAt: true, lastLogin: true },
+    });
     res.json({
       success: true,
       data: {
         customer,
+        account,
         loginId: req.portal!.loginId,
         config: { gstRate: india ? GST_RATE : 0, showPrices: SHOW_PRICES, billFrom: BILL_FROM },
       },
@@ -375,6 +380,49 @@ router.get('/me', async (req: Request, res: Response, next: NextFunction): Promi
 });
 
 // Product picker: code + description only (prices only if PORTAL_SHOW_PRICES=true; never cost).
+router.post(
+  '/change-password',
+  validate(
+    z.object({
+      currentPassword: z.string().min(1, 'Current password is required'),
+      newPassword: z.string().min(8, 'New password must be at least 8 characters').max(100),
+    })
+  ),
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { currentPassword, newPassword } = req.body as { currentPassword: string; newPassword: string };
+      const account = await prisma.customerAccount.findUnique({ where: { customerId: req.portal!.customerId } });
+      if (!account || !account.isActive) {
+        res.status(404).json({ success: false, error: 'Account not found' });
+        return;
+      }
+      if (!(await bcrypt.compare(currentPassword, account.passwordHash))) {
+        res.status(400).json({ success: false, error: 'Current password is incorrect' });
+        return;
+      }
+      if (currentPassword === newPassword) {
+        res.status(400).json({ success: false, error: 'New password must be different from the current one' });
+        return;
+      }
+      await prisma.customerAccount.update({
+        where: { id: account.id },
+        data: { passwordHash: await bcrypt.hash(newPassword, 10), resetTokenHash: null, resetExpiresAt: null },
+      });
+      mail(
+        account.loginId,
+        'Your MV Greentech portal password was changed',
+        emailShell(
+          'Password changed',
+          '<p>The password for your customer portal account was just changed. If this was not you, please reset your password immediately using the "Password reset request" link on the login page and contact us.</p>'
+        )
+      );
+      res.json({ success: true, message: 'Password updated successfully.' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.get('/items', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const search = String(req.query.search || '').trim();

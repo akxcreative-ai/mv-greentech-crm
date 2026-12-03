@@ -45,6 +45,7 @@ export interface PortalMe {
     contacts: PortalContact[]; turnovers: { year: string; amount: string; currency: string }[];
   };
   loginId: string;
+  account?: { createdAt: string; lastLogin: string | null } | null;
   config: { gstRate: number; showPrices: boolean; billFrom: { name: string; address: string; gstin: string } };
 }
 export interface PortalItem { id: string; itemCode: string; productName: string | null; description: string; unit: string | null; currency: string; standardPrice?: number | null }
@@ -61,6 +62,7 @@ export const portalApi = {
   reset: async (token: string, password: string) => (await portal.post('/v1/portal/reset-password', { token, password })).data,
   me: async (): Promise<PortalMe> => (await portal.get('/v1/portal/me')).data.data,
   items: async (search: string): Promise<PortalItem[]> => (await portal.get('/v1/portal/items', { params: { search } })).data.data,
+  changePassword: async (data: { currentPassword: string; newPassword: string }) => (await portal.post('/v1/portal/change-password', data)).data,
   orders: async (): Promise<PortalOrder[]> => (await portal.get('/v1/portal/orders')).data.data,
   createOrder: async (data: unknown) => (await portal.post('/v1/portal/orders', data)).data.data,
   quotationRequests: async () => (await portal.get('/v1/portal/quotation-requests')).data.data as any[],
