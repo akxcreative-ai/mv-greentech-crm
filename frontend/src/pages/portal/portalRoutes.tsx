@@ -8,6 +8,7 @@ import { PortalHomePage } from './PortalHomePage';
 import { PortalOrderPage } from './PortalOrderPage';
 import { PortalOrdersPage } from './PortalOrdersPage';
 import { PortalQuotationPage } from './PortalQuotationPage';
+import { PortalProfilePage } from './PortalProfilePage';
 
 /** Subdomain labels that serve the customer portal only (e.g. customer-crm.mvgreentechcrm.in, crm.mvgreentech.com). */
 const PORTAL_HOST_LABELS = ['crm', 'customer-crm', 'portal', 'customer'];
@@ -28,6 +29,7 @@ export const portalRoutes = [
     <Route path="order" element={<PortalOrderPage />} />
     <Route path="orders" element={<PortalOrdersPage />} />
     <Route path="quotation" element={<PortalQuotationPage />} />
+    <Route path="profile" element={<PortalProfilePage />} />
   </Route>,
 ];
 
