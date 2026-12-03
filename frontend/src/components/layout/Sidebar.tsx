@@ -95,7 +95,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, onToggleCollapse 
       { label: 'Quality Control', to: '/erp/quality', icon: ClipboardCheck },
       { label: 'Packing & Dispatch', to: '/erp/dispatch', icon: Truck },
       { label: 'ERP Reports', to: '/erp/reports', icon: FileSpreadsheet },
-      { label: 'Payment Approvals', to: '/accounts', icon: IndianRupee },
     ],
   };
 
@@ -107,6 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, onToggleCollapse 
             title: 'Administration & CRM',
             items: [
               { label: 'Admin Console', to: '/admin/dashboard', icon: LayoutDashboard },
+              { label: 'Payment Approvals', to: '/accounts', icon: IndianRupee },
               { label: 'Live Field Tracking', to: '/tracking', icon: Navigation },
               { label: 'Training Portal', to: '/training', icon: GraduationCap },
               { label: 'Employee Accounts', to: '/users', icon: UserCog },
@@ -125,6 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, onToggleCollapse 
             title: 'CRM Module',
             items: [
               { label: 'Executive Dashboard', to: '/director/dashboard', icon: LayoutDashboard },
+              { label: 'Payment Approvals', to: '/accounts', icon: IndianRupee },
               { label: 'Live Field Tracking', to: '/tracking', icon: Navigation },
               { label: 'Sales Training & Portal', to: '/training', icon: GraduationCap },
               { label: 'Lead Pipeline', to: '/leads', icon: Target },

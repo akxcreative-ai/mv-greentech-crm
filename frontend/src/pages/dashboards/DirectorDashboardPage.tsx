@@ -34,7 +34,7 @@ import {
   CartesianGrid,
   Legend,
 } from 'recharts';
-import { dashboardApi, quotationsApi, ordersApi } from '../../lib/api';
+import { dashboardApi, quotationsApi, ordersApi, paymentsApi } from '../../lib/api';
 import { StatCard } from '../../components/ui/StatCard';
 import { GlassCard } from '../../components/ui/GlassCard';
 import { Button } from '../../components/ui/Button';
@@ -58,6 +58,14 @@ export const DirectorDashboardPage: React.FC = () => {
     queryKey: ['director-recent-orders'],
     queryFn: () => ordersApi.list({ limit: 5 }),
   });
+
+  const { data: paymentDashRes } = useQuery({
+    queryKey: ['director-payment-kpis'],
+    queryFn: () => paymentsApi.getDashboard(),
+    refetchInterval: 20000,
+  });
+
+  const paymentKpis = paymentDashRes?.data?.kpis || {};
 
   const raw = (statsResponse?.data as any) || {};
 
@@ -141,6 +149,40 @@ export const DirectorDashboardPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {/* Top Payment Approvals Strip */}
+      <GlassCard padding={false} className="p-4 border border-emerald-500/30 bg-emerald-500/10">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
+              <IndianRupee className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                Accountant Payment Approvals
+                {(paymentKpis.pendingCount ?? 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-slate-950">
+                    {paymentKpis.pendingCount} Pending
+                  </span>
+                )}
+              </h2>
+              <p className="text-xs text-white/70">
+                Pending Approval: <strong>₹{Number(paymentKpis.pendingAmount || 0).toLocaleString('en-IN')}</strong>
+                {' '}| Approved Ready to Pay: <strong>₹{Number(paymentKpis.approvedReadyAmount || 0).toLocaleString('en-IN')}</strong>
+                {' '}| Unverified Receipts: <strong>{paymentKpis.unverifiedReceiptsCount ?? 0}</strong>
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            leftIcon={<IndianRupee className="w-4 h-4" />}
+            onClick={() => navigate('/accounts')}
+          >
+            Open Payment Approvals
+          </Button>
+        </div>
+      </GlassCard>
 
       {/* 8 Primary Business KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
