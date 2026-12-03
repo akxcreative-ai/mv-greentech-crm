@@ -561,6 +561,7 @@ export interface PaymentRequest {
   status: PaymentRequestStatus;
   approvalStatus: ApprovalStatus;
   requestedById: string;
+  targetDirectorId?: string | null;
   approvedById?: string | null;
   approvedAt?: string | null;
   directorRemarks?: string | null;
@@ -577,6 +578,7 @@ export interface PaymentRequest {
   purchaseOrder?: { id: string; poNumber: string; totalAmount: string | number; currency: string; status: string } | null;
   order?: { id: string; orderNumber: string; customer?: { id: string; name: string } | null } | null;
   requestedBy?: { id: string; firstName: string; lastName: string; email: string; role: string } | null;
+  targetDirector?: { id: string; firstName: string; lastName: string; email: string } | null;
   approvedBy?: { id: string; firstName: string; lastName: string; email: string } | null;
   paidBy?: { id: string; firstName: string; lastName: string; email: string } | null;
 }

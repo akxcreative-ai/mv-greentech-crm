@@ -788,7 +788,7 @@ export const paymentsApi = {
     const res = await api.get('/v1/payments/dashboard');
     return res.data;
   },
-  getReferenceData: async (): Promise<ApiResponse<{ vendors: any[]; purchaseOrders: any[]; salesOrders: any[] }>> => {
+  getReferenceData: async (): Promise<ApiResponse<{ vendors: any[]; directors: any[]; purchaseOrders: any[]; salesOrders: any[] }>> => {
     const res = await api.get('/v1/payments/reference-data');
     return res.data;
   },

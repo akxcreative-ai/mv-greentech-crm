@@ -52,6 +52,7 @@ const createPaymentRequestSchema = zod_1.z.object({
     accountantRemarks: zod_1.z.string().optional().nullable(),
     supportingDocUrl: zod_1.z.string().optional().nullable(),
     supportingDocName: zod_1.z.string().optional().nullable(),
+    targetDirectorId: zod_1.z.string().optional().nullable(),
 });
 const updatePaymentRequestSchema = createPaymentRequestSchema.partial();
 const decisionSchema = zod_1.z.object({
@@ -87,34 +88,55 @@ const paymentRequestInclude = {
     purchaseOrder: { select: { id: true, poNumber: true, totalAmount: true, currency: true, status: true } },
     order: { select: { id: true, orderNumber: true, customer: { select: { id: true, name: true } } } },
     requestedBy: { select: { id: true, firstName: true, lastName: true, email: true, role: true } },
+    targetDirector: { select: { id: true, firstName: true, lastName: true, email: true } },
     approvedBy: { select: { id: true, firstName: true, lastName: true, email: true } },
     paidBy: { select: { id: true, firstName: true, lastName: true, email: true } },
 };
+function getDirectorScopeFilter(req) {
+    if (req.user?.role !== 'DIRECTOR')
+        return {};
+    return {
+        OR: [
+            { targetDirectorId: null },
+            { targetDirectorId: req.user.id },
+            { approvedById: req.user.id },
+        ],
+    };
+}
+async function notifyTargetDirectorOrAll(targetDirectorId, payload) {
+    if (targetDirectorId) {
+        await (0, erp_helpers_1.notifyUsers)([targetDirectorId], payload);
+    }
+    else {
+        await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], payload);
+    }
+}
 // GET /dashboard - Live KPIs & queues for Accountant and Director
-router.get('/dashboard', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), async (_req, res, next) => {
+router.get('/dashboard', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), async (req, res, next) => {
     try {
         const startOfMonth = new Date();
         startOfMonth.setDate(1);
         startOfMonth.setHours(0, 0, 0, 0);
+        const directorScope = getDirectorScopeFilter(req);
         const [pendingAgg, approvedAgg, revisionCount, paidMonthAgg, totalPaidAgg, unverifiedReceiptsAgg, verifiedMonthAgg, pendingApprovals, readyToPay, recentLogs,] = await Promise.all([
             prisma_1.prisma.paymentRequest.aggregate({
-                where: { status: 'PENDING_APPROVAL' },
+                where: { ...directorScope, status: 'PENDING_APPROVAL' },
                 _count: true,
                 _sum: { amount: true },
             }),
             prisma_1.prisma.paymentRequest.aggregate({
-                where: { status: 'APPROVED' },
+                where: { ...directorScope, status: 'APPROVED' },
                 _count: true,
                 _sum: { amount: true },
             }),
-            prisma_1.prisma.paymentRequest.count({ where: { status: 'REVISION_REQUESTED' } }),
+            prisma_1.prisma.paymentRequest.count({ where: { ...directorScope, status: 'REVISION_REQUESTED' } }),
             prisma_1.prisma.paymentRequest.aggregate({
-                where: { status: 'PAID', paidAt: { gte: startOfMonth } },
+                where: { ...directorScope, status: 'PAID', paidAt: { gte: startOfMonth } },
                 _count: true,
                 _sum: { amount: true },
             }),
             prisma_1.prisma.paymentRequest.aggregate({
-                where: { status: 'PAID' },
+                where: { ...directorScope, status: 'PAID' },
                 _count: true,
                 _sum: { amount: true },
             }),
@@ -129,13 +151,13 @@ router.get('/dashboard', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), async 
                 _sum: { amount: true },
             }),
             prisma_1.prisma.paymentRequest.findMany({
-                where: { status: 'PENDING_APPROVAL' },
+                where: { ...directorScope, status: 'PENDING_APPROVAL' },
                 include: paymentRequestInclude,
                 orderBy: { createdAt: 'desc' },
                 take: 10,
             }),
             prisma_1.prisma.paymentRequest.findMany({
-                where: { status: 'APPROVED' },
+                where: { ...directorScope, status: 'APPROVED' },
                 include: paymentRequestInclude,
                 orderBy: { approvedAt: 'desc' },
                 take: 10,
@@ -177,12 +199,17 @@ router.get('/dashboard', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), async 
 // GET /reference-data - Active vendors, POs with remaining balance, and Sales Orders with receipts balance
 router.get('/reference-data', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), async (_req, res, next) => {
     try {
-        const [vendors, purchaseOrders, salesOrders, poCommitments, orderReceipts] = await Promise.all([
+        const [vendors, directors, purchaseOrders, salesOrders, poCommitments, orderReceipts] = await Promise.all([
             prisma_1.prisma.vendor.findMany({
                 where: { status: 'ACTIVE' },
                 select: { id: true, vendorCode: true, name: true, gstNumber: true, paymentTerms: true, mobile: true, email: true },
                 orderBy: { name: 'asc' },
                 take: 200,
+            }),
+            prisma_1.prisma.user.findMany({
+                where: { role: 'DIRECTOR', isActive: true },
+                select: { id: true, firstName: true, lastName: true, email: true },
+                orderBy: { firstName: 'asc' },
             }),
             prisma_1.prisma.purchaseOrder.findMany({
                 where: { status: { not: 'CANCELLED' } },
@@ -220,6 +247,7 @@ router.get('/reference-data', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), a
             success: true,
             data: {
                 vendors,
+                directors,
                 purchaseOrders: purchaseOrders.map((po) => {
                     const committed = poPaidMap.get(po.id) || 0;
                     const total = Number(po.totalAmount);
@@ -310,18 +338,22 @@ router.get('/requests', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), async (
         const limit = Math.max(1, Math.min(200, parseInt(req.query.limit, 10) || 20));
         const skip = (page - 1) * limit;
         const { status, category, search } = req.query;
-        const where = {};
+        const where = { ...getDirectorScopeFilter(req) };
         if (status && VALID_STATUSES.includes(String(status)))
             where.status = status;
         if (category && VALID_CATEGORIES.includes(String(category)))
             where.category = category;
         if (search) {
             const q = String(search).trim();
-            where.OR = [
-                { requestNumber: { contains: q, mode: 'insensitive' } },
-                { payeeName: { contains: q, mode: 'insensitive' } },
-                { description: { contains: q, mode: 'insensitive' } },
-                { utrNumber: { contains: q, mode: 'insensitive' } },
+            where.AND = [
+                {
+                    OR: [
+                        { requestNumber: { contains: q, mode: 'insensitive' } },
+                        { payeeName: { contains: q, mode: 'insensitive' } },
+                        { description: { contains: q, mode: 'insensitive' } },
+                        { utrNumber: { contains: q, mode: 'insensitive' } },
+                    ],
+                },
             ];
         }
         const [total, requests] = await Promise.all([
@@ -352,7 +384,7 @@ router.get('/requests', (0, auth_1.requireRole)(...ACCOUNTS_VIEW_ROLES), async (
 // POST /requests - Accountant raises a payment approval request for Director
 router.post('/requests', (0, auth_1.requireRole)(...ACCOUNTANT_ACTION_ROLES), (0, validate_1.validate)(createPaymentRequestSchema), async (req, res, next) => {
     try {
-        const { category, payeeName, payeeBankDetails, vendorId, purchaseOrderId, orderId, amount, currency, paymentMode, dueDate, description, accountantRemarks, supportingDocUrl, supportingDocName, } = req.body;
+        const { category, payeeName, payeeBankDetails, vendorId, purchaseOrderId, orderId, amount, currency, paymentMode, dueDate, description, accountantRemarks, supportingDocUrl, supportingDocName, targetDirectorId, } = req.body;
         const requestNumber = await (0, erp_helpers_1.generateSequentialNumber)('PAY', async (prefix) => {
             const latest = await prisma_1.prisma.paymentRequest.findFirst({
                 where: { requestNumber: { startsWith: prefix } },
@@ -381,6 +413,7 @@ router.post('/requests', (0, auth_1.requireRole)(...ACCOUNTANT_ACTION_ROLES), (0
                 status: 'PENDING_APPROVAL',
                 approvalStatus: 'PENDING',
                 requestedById: req.user.id,
+                targetDirectorId: targetDirectorId || null,
             },
             include: paymentRequestInclude,
         });
@@ -389,21 +422,24 @@ router.post('/requests', (0, auth_1.requireRole)(...ACCOUNTANT_ACTION_ROLES), (0
             entityId: created.id,
             entityNumber: created.requestNumber,
             action: 'SUBMITTED',
-            remarks: `${payeeName} — ${currency || 'INR'} ${Number(amount).toLocaleString('en-IN')}`,
+            remarks: `${payeeName} — ${currency || 'INR'} ${Number(amount).toLocaleString('en-IN')}${created.targetDirector ? ` (To: ${created.targetDirector.firstName} ${created.targetDirector.lastName})` : ''}`,
             actedById: req.user.id,
         });
-        await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], {
+        await notifyTargetDirectorOrAll(targetDirectorId, {
             title: `Payment Approval Required: ${requestNumber}`,
             message: `${req.user?.firstName || 'Accountant'} requested payment approval of ${currency || 'INR'} ${Number(amount).toLocaleString('en-IN')} for ${payeeName} (${description}).`,
             type: 'PAYMENT_APPROVAL_REQUIRED',
-            metadata: { paymentRequestId: created.id, requestNumber },
+            metadata: { paymentRequestId: created.id, requestNumber, targetDirectorId: targetDirectorId || null },
             sendEmailAlert: true,
             actionUrl: 'https://mvgreentechcrm.in/accounts',
         });
+        const sentToLabel = created.targetDirector
+            ? `${created.targetDirector.firstName} ${created.targetDirector.lastName}`
+            : 'Director';
         res.status(201).json({
             success: true,
             data: created,
-            message: `Payment Request ${requestNumber} submitted for Director approval.`,
+            message: `Payment Request ${requestNumber} submitted for ${sentToLabel} approval.`,
         });
     }
     catch (error) {
@@ -426,7 +462,8 @@ router.put('/requests/:id', (0, auth_1.requireRole)(...ACCOUNTANT_ACTION_ROLES),
             });
             return;
         }
-        const { category, payeeName, payeeBankDetails, vendorId, purchaseOrderId, orderId, amount, currency, paymentMode, dueDate, description, accountantRemarks, supportingDocUrl, supportingDocName, } = req.body;
+        const { category, payeeName, payeeBankDetails, vendorId, purchaseOrderId, orderId, amount, currency, paymentMode, dueDate, description, accountantRemarks, supportingDocUrl, supportingDocName, targetDirectorId, } = req.body;
+        const resolvedTargetDirectorId = targetDirectorId !== undefined ? targetDirectorId || null : existing.targetDirectorId;
         const updated = await prisma_1.prisma.paymentRequest.update({
             where: { id },
             data: {
@@ -444,6 +481,7 @@ router.put('/requests/:id', (0, auth_1.requireRole)(...ACCOUNTANT_ACTION_ROLES),
                 accountantRemarks: accountantRemarks !== undefined ? accountantRemarks : existing.accountantRemarks,
                 supportingDocUrl: supportingDocUrl !== undefined ? supportingDocUrl : existing.supportingDocUrl,
                 supportingDocName: supportingDocName !== undefined ? supportingDocName : existing.supportingDocName,
+                targetDirectorId: resolvedTargetDirectorId,
                 status: 'PENDING_APPROVAL',
                 approvalStatus: 'PENDING',
             },
@@ -457,11 +495,11 @@ router.put('/requests/:id', (0, auth_1.requireRole)(...ACCOUNTANT_ACTION_ROLES),
             remarks: `Resubmitted: ${updated.payeeName} (${updated.currency} ${Number(updated.amount).toLocaleString('en-IN')})`,
             actedById: req.user.id,
         });
-        await (0, erp_helpers_1.notifyRoles)(['DIRECTOR'], {
+        await notifyTargetDirectorOrAll(resolvedTargetDirectorId, {
             title: `Payment Request Resubmitted: ${updated.requestNumber}`,
             message: `${req.user?.firstName || 'Accountant'} updated and resubmitted ${updated.requestNumber} for ${updated.payeeName} (${updated.currency} ${Number(updated.amount).toLocaleString('en-IN')}).`,
             type: 'PAYMENT_APPROVAL_REQUIRED',
-            metadata: { paymentRequestId: updated.id, requestNumber: updated.requestNumber },
+            metadata: { paymentRequestId: updated.id, requestNumber: updated.requestNumber, targetDirectorId: resolvedTargetDirectorId },
             sendEmailAlert: true,
             actionUrl: 'https://mvgreentechcrm.in/accounts',
         });
@@ -480,9 +518,21 @@ router.put('/requests/:id/decision', (0, auth_1.requireRole)(...DIRECTOR_APPROVA
     try {
         const { id } = req.params;
         const { action, remarks, directorDocUrl, directorDocName } = req.body;
-        const existing = await prisma_1.prisma.paymentRequest.findUnique({ where: { id } });
+        const existing = await prisma_1.prisma.paymentRequest.findUnique({
+            where: { id },
+            include: { targetDirector: { select: { firstName: true, lastName: true } } },
+        });
         if (!existing) {
             res.status(404).json({ success: false, error: 'Payment request not found' });
+            return;
+        }
+        if (req.user?.role === 'DIRECTOR' &&
+            existing.targetDirectorId &&
+            existing.targetDirectorId !== req.user.id) {
+            res.status(403).json({
+                success: false,
+                error: `This payment request is assigned to ${existing.targetDirector?.firstName || 'another'} ${existing.targetDirector?.lastName || 'Director'} for approval.`,
+            });
             return;
         }
         if (existing.status === 'PAID' || existing.status === 'CANCELLED') {

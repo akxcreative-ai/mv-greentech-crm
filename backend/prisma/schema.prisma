@@ -62,9 +62,10 @@ model User {
   stockTransactions     StockTransaction[]     @relation("StockTxCreatedBy")
 
   // Accounts & Payment Approvals Back-Relations
-  paymentRequestsCreated  PaymentRequest[]  @relation("PaymentRequestedBy")
-  paymentRequestsApproved PaymentRequest[]  @relation("PaymentApprovedBy")
-  paymentRequestsPaid     PaymentRequest[]  @relation("PaymentPaidBy")
+  paymentRequestsCreated   PaymentRequest[]  @relation("PaymentRequestedBy")
+  paymentRequestsTargeted  PaymentRequest[]  @relation("PaymentTargetDirector")
+  paymentRequestsApproved  PaymentRequest[]  @relation("PaymentApprovedBy")
+  paymentRequestsPaid      PaymentRequest[]  @relation("PaymentPaidBy")
   customerPaymentsLogged  CustomerPayment[] @relation("CustomerPaymentSubmittedBy")
   customerPaymentsVerified CustomerPayment[] @relation("CustomerPaymentVerifiedBy")
 
@@ -1249,6 +1250,7 @@ model PaymentRequest {
   status             PaymentRequestStatus @default(PENDING_APPROVAL)
   approvalStatus     ApprovalStatus       @default(PENDING)
   requestedById      String
+  targetDirectorId   String?
   approvedById       String?
   approvedAt         DateTime?
   directorRemarks    String?              @db.Text
@@ -1262,16 +1264,18 @@ model PaymentRequest {
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 
-  vendor        Vendor?        @relation(fields: [vendorId], references: [id])
-  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
-  order         Order?         @relation(fields: [orderId], references: [id])
-  requestedBy   User           @relation("PaymentRequestedBy", fields: [requestedById], references: [id])
-  approvedBy    User?          @relation("PaymentApprovedBy", fields: [approvedById], references: [id])
-  paidBy        User?          @relation("PaymentPaidBy", fields: [paidById], references: [id])
+  vendor         Vendor?        @relation(fields: [vendorId], references: [id])
+  purchaseOrder  PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  order          Order?         @relation(fields: [orderId], references: [id])
+  requestedBy    User           @relation("PaymentRequestedBy", fields: [requestedById], references: [id])
+  targetDirector User?          @relation("PaymentTargetDirector", fields: [targetDirectorId], references: [id])
+  approvedBy     User?          @relation("PaymentApprovedBy", fields: [approvedById], references: [id])
+  paidBy         User?          @relation("PaymentPaidBy", fields: [paidById], references: [id])
 
   @@index([status])
   @@index([approvalStatus])
   @@index([requestedById])
+  @@index([targetDirectorId])
   @@index([vendorId])
   @@index([purchaseOrderId])
   @@index([orderId])

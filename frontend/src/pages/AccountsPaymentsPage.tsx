@@ -111,6 +111,7 @@ export const AccountsPaymentsPage: React.FC = () => {
   const [reqRemarks, setReqRemarks] = useState('');
   const [reqDocUrl, setReqDocUrl] = useState('');
   const [reqDocName, setReqDocName] = useState('');
+  const [reqTargetDirectorId, setReqTargetDirectorId] = useState('');
   const [reqError, setReqError] = useState<string | null>(null);
 
   // Director Decision Modal state
@@ -178,6 +179,7 @@ export const AccountsPaymentsPage: React.FC = () => {
   const kpis = dashboardRes?.data?.kpis || {};
   const recentLogs = dashboardRes?.data?.recentLogs || [];
   const vendors = refRes?.data?.vendors || [];
+  const directors = refRes?.data?.directors || [];
   const purchaseOrders = refRes?.data?.purchaseOrders || [];
   const salesOrders = refRes?.data?.salesOrders || [];
 
@@ -208,6 +210,7 @@ export const AccountsPaymentsPage: React.FC = () => {
       setReqDueDate('');
       setReqDescription(`Payment against Purchase Order ${prefillPo.poNumber}`);
       setReqRemarks('');
+      setReqTargetDirectorId('');
     } else {
       setReqCategory('VENDOR_PO');
       setReqVendorId('');
@@ -220,6 +223,7 @@ export const AccountsPaymentsPage: React.FC = () => {
       setReqDueDate('');
       setReqDescription('');
       setReqRemarks('');
+      setReqTargetDirectorId('');
     }
     setReqDocUrl('');
     setReqDocName('');
@@ -240,6 +244,7 @@ export const AccountsPaymentsPage: React.FC = () => {
     setReqDueDate(pr.dueDate ? pr.dueDate.split('T')[0] : '');
     setReqDescription(pr.description);
     setReqRemarks(pr.accountantRemarks || '');
+    setReqTargetDirectorId(pr.targetDirectorId || '');
     setReqDocUrl(pr.supportingDocUrl || '');
     setReqDocName(pr.supportingDocName || '');
     setIsReqModalOpen(true);
@@ -266,6 +271,7 @@ export const AccountsPaymentsPage: React.FC = () => {
         accountantRemarks: reqRemarks.trim() || null,
         supportingDocUrl: reqDocUrl || null,
         supportingDocName: reqDocName || null,
+        targetDirectorId: reqTargetDirectorId || null,
       };
       if (editingRequest) {
         return paymentsApi.updateRequest(editingRequest.id, payload);
@@ -495,6 +501,12 @@ export const AccountsPaymentsPage: React.FC = () => {
       render: (r) => (
         <div className="space-y-1">
           <Badge status={r.status} size="sm" dot />
+          <p className="text-[11px] text-slate-600">
+            To:{' '}
+            <span className="font-semibold text-slate-800">
+              {r.targetDirector ? `${r.targetDirector.firstName} ${r.targetDirector.lastName}` : 'All Directors'}
+            </span>
+          </p>
           {r.directorRemarks && (
             <p className="text-[11px] text-slate-600 max-w-[180px] truncate" title={r.directorRemarks}>
               Note: {r.directorRemarks}
@@ -968,6 +980,19 @@ export const AccountsPaymentsPage: React.FC = () => {
             </div>
           )}
 
+          <Select
+            label="Send To Director (Approver)"
+            value={reqTargetDirectorId}
+            onChange={(e) => setReqTargetDirectorId(e.target.value)}
+          >
+            <option value="">All Directors (Any Director can approve)</option>
+            {directors.map((d: any) => (
+              <option key={d.id} value={d.id}>
+                {d.firstName} {d.lastName} ({d.email})
+              </option>
+            ))}
+          </Select>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select
               label="Payment Category"
@@ -1146,6 +1171,14 @@ export const AccountsPaymentsPage: React.FC = () => {
                 <span className="text-slate-500">Requested By:</span>
                 <span className="text-slate-800">
                   {decisionTarget.requestedBy?.firstName} {decisionTarget.requestedBy?.lastName}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Assigned Director:</span>
+                <span className="font-semibold text-purple-800">
+                  {decisionTarget.targetDirector
+                    ? `${decisionTarget.targetDirector.firstName} ${decisionTarget.targetDirector.lastName}`
+                    : 'All Directors'}
                 </span>
               </div>
               <p className="text-slate-700 pt-1 border-t border-slate-200">
