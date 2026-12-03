@@ -30,6 +30,7 @@ const userSchema = z.object({
     'PRODUCTION',
     'QUALITY',
     'DISPATCH',
+    'ACCOUNTANT',
   ]),
   password: z.string().min(6, 'Password must be at least 6 characters').optional().or(z.literal('')),
 });
@@ -427,6 +428,7 @@ export const UserManagementPage: React.FC = () => {
             <option value="PRODUCTION">Production (BOM & Factory Orders)</option>
             <option value="QUALITY">Quality Control (QC Inspection)</option>
             <option value="DISPATCH">Dispatch & Logistics (Packing & Delivery)</option>
+            <option value="ACCOUNTANT">Accountant (Payments, Vendor Bills & Receipts)</option>
             <option value="DIRECTOR">Director (All Approvals & Overview)</option>
             <option value="ADMINISTRATOR">Administrator (Full System Control)</option>
           </Select>

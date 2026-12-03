@@ -34,6 +34,7 @@ const erpPurchase_routes_1 = __importDefault(require("./routes/erpPurchase.route
 const erpProduction_routes_1 = __importDefault(require("./routes/erpProduction.routes"));
 const erpDispatch_routes_1 = __importDefault(require("./routes/erpDispatch.routes"));
 const erpDashboard_routes_1 = __importDefault(require("./routes/erpDashboard.routes"));
+const payment_routes_1 = __importDefault(require("./routes/payment.routes"));
 const app = (0, express_1.default)();
 // Security
 app.use((0, helmet_1.default)({ contentSecurityPolicy: false }));
@@ -91,6 +92,7 @@ const registerRoutes = (prefix) => {
     app.use(`${prefix}/erp`, erpPurchase_routes_1.default);
     app.use(`${prefix}/erp`, erpProduction_routes_1.default);
     app.use(`${prefix}/erp`, erpDispatch_routes_1.default);
+    app.use(`${prefix}/payments`, payment_routes_1.default);
 };
 registerRoutes('/api/v1');
 registerRoutes('/v1');

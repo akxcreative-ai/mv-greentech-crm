@@ -782,3 +782,59 @@ export const erpApi = {
     return res.data;
   },
 };
+
+export const paymentsApi = {
+  getDashboard: async (): Promise<ApiResponse<any>> => {
+    const res = await api.get('/v1/payments/dashboard');
+    return res.data;
+  },
+  getReferenceData: async (): Promise<ApiResponse<{ vendors: any[]; purchaseOrders: any[]; salesOrders: any[] }>> => {
+    const res = await api.get('/v1/payments/reference-data');
+    return res.data;
+  },
+  listRequests: async (params?: Record<string, unknown>): Promise<PaginatedResponse<any>> => {
+    const res = await api.get('/v1/payments/requests', { params });
+    return res.data;
+  },
+  exportCsv: async (params?: Record<string, unknown>): Promise<Blob> => {
+    const res = await api.get('/v1/payments/requests/export/csv', { params, responseType: 'blob' });
+    return res.data;
+  },
+  createRequest: async (data: Record<string, unknown>): Promise<ApiResponse<any> & { message?: string }> => {
+    const res = await api.post('/v1/payments/requests', data);
+    return res.data;
+  },
+  updateRequest: async (id: string, data: Record<string, unknown>): Promise<ApiResponse<any> & { message?: string }> => {
+    const res = await api.put(`/v1/payments/requests/${id}`, data);
+    return res.data;
+  },
+  decideRequest: async (
+    id: string,
+    data: { action: 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED'; remarks?: string; directorDocUrl?: string; directorDocName?: string }
+  ): Promise<ApiResponse<any> & { message?: string }> => {
+    const res = await api.put(`/v1/payments/requests/${id}/decision`, data);
+    return res.data;
+  },
+  markPaid: async (
+    id: string,
+    data: { utrNumber: string; paidAt?: string; paymentReceiptUrl?: string; paymentReceiptName?: string; accountantRemarks?: string }
+  ): Promise<ApiResponse<any> & { message?: string }> => {
+    const res = await api.put(`/v1/payments/requests/${id}/mark-paid`, data);
+    return res.data;
+  },
+  listCustomerReceipts: async (params?: Record<string, unknown>): Promise<ApiResponse<any[]>> => {
+    const res = await api.get('/v1/payments/customer-receipts', { params });
+    return res.data;
+  },
+  createCustomerReceipt: async (data: Record<string, unknown>): Promise<ApiResponse<any> & { message?: string }> => {
+    const res = await api.post('/v1/payments/customer-receipts', data);
+    return res.data;
+  },
+  verifyCustomerReceipt: async (
+    id: string,
+    data: { action: 'VERIFIED' | 'REJECTED'; remarks?: string }
+  ): Promise<ApiResponse<any> & { message?: string }> => {
+    const res = await api.put(`/v1/payments/customer-receipts/${id}/verify`, data);
+    return res.data;
+  },
+};

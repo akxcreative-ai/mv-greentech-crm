@@ -110,6 +110,14 @@ export const DirectorDashboardPage: React.FC = () => {
           <Button
             size="sm"
             variant="primary"
+            leftIcon={<IndianRupee className="w-4 h-4" />}
+            onClick={() => navigate('/accounts')}
+          >
+            Payment Approvals
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
             leftIcon={<BarChart3 className="w-4 h-4" />}
             onClick={() => navigate('/reports')}
           >

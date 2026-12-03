@@ -119,6 +119,7 @@ const roleEnum = zod_1.z.enum([
     'PRODUCTION',
     'QUALITY',
     'DISPATCH',
+    'ACCOUNTANT',
 ]);
 const createUserSchema = zod_1.z.object({
     email: zod_1.z.string().trim().email('Valid email address is required'),

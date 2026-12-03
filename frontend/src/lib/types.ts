@@ -7,7 +7,8 @@ export type Role =
   | 'PURCHASE_STORES'
   | 'PRODUCTION'
   | 'QUALITY'
-  | 'DISPATCH';
+  | 'DISPATCH'
+  | 'ACCOUNTANT';
 
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED';
 
@@ -513,4 +514,98 @@ export interface TrainingViewLog {
     email: string;
     role: string;
   };
+}
+
+export type PaymentCategory =
+  | 'VENDOR_PO'
+  | 'FREIGHT_LOGISTICS'
+  | 'UTILITY_RENT'
+  | 'SALARY_REIMBURSEMENT'
+  | 'CUSTOMER_REFUND'
+  | 'GENERAL_EXPENSE';
+
+export type PaymentMode =
+  | 'NEFT'
+  | 'RTGS'
+  | 'IMPS'
+  | 'UPI'
+  | 'CHEQUE'
+  | 'CASH'
+  | 'BANK_TRANSFER';
+
+export type PaymentRequestStatus =
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'REVISION_REQUESTED'
+  | 'REJECTED'
+  | 'PAID'
+  | 'CANCELLED';
+
+export interface PaymentRequest {
+  id: string;
+  requestNumber: string;
+  category: PaymentCategory;
+  payeeName: string;
+  payeeBankDetails?: string | null;
+  vendorId?: string | null;
+  purchaseOrderId?: string | null;
+  orderId?: string | null;
+  amount: string | number;
+  currency: string;
+  paymentMode: PaymentMode;
+  dueDate?: string | null;
+  description: string;
+  accountantRemarks?: string | null;
+  supportingDocUrl?: string | null;
+  supportingDocName?: string | null;
+  status: PaymentRequestStatus;
+  approvalStatus: ApprovalStatus;
+  requestedById: string;
+  approvedById?: string | null;
+  approvedAt?: string | null;
+  directorRemarks?: string | null;
+  directorDocUrl?: string | null;
+  directorDocName?: string | null;
+  utrNumber?: string | null;
+  paidAt?: string | null;
+  paymentReceiptUrl?: string | null;
+  paymentReceiptName?: string | null;
+  paidById?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  vendor?: { id: string; vendorCode: string; name: string; gstNumber?: string | null } | null;
+  purchaseOrder?: { id: string; poNumber: string; totalAmount: string | number; currency: string; status: string } | null;
+  order?: { id: string; orderNumber: string; customer?: { id: string; name: string } | null } | null;
+  requestedBy?: { id: string; firstName: string; lastName: string; email: string; role: string } | null;
+  approvedBy?: { id: string; firstName: string; lastName: string; email: string } | null;
+  paidBy?: { id: string; firstName: string; lastName: string; email: string } | null;
+}
+
+export interface CustomerPayment {
+  id: string;
+  receiptNumber: string;
+  orderId: string;
+  amount: string | number;
+  currency: string;
+  paymentMode: PaymentMode;
+  utrNumber?: string | null;
+  paymentDate: string;
+  proofUrl?: string | null;
+  proofName?: string | null;
+  notes?: string | null;
+  status: 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED';
+  submittedById: string;
+  verifiedById?: string | null;
+  verifiedAt?: string | null;
+  verifyRemarks?: string | null;
+  createdAt: string;
+  order?: {
+    id: string;
+    orderNumber: string;
+    totalAmount: string | number;
+    currency: string;
+    customer?: { id: string; name: string };
+  };
+  submittedBy?: { id: string; firstName: string; lastName: string; role: string };
+  verifiedBy?: { id: string; firstName: string; lastName: string };
 }

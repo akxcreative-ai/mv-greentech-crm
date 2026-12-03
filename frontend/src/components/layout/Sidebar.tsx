@@ -29,6 +29,8 @@ import {
   Truck,
   Warehouse,
   FileSpreadsheet,
+  IndianRupee,
+  Receipt,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useAuth } from '../../contexts/AuthContext';
@@ -93,6 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, onToggleCollapse 
       { label: 'Quality Control', to: '/erp/quality', icon: ClipboardCheck },
       { label: 'Packing & Dispatch', to: '/erp/dispatch', icon: Truck },
       { label: 'ERP Reports', to: '/erp/reports', icon: FileSpreadsheet },
+      { label: 'Payment Approvals', to: '/accounts', icon: IndianRupee },
     ],
   };
 
@@ -228,6 +231,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, onToggleCollapse 
               { label: 'Supply Chain Desk', to: '/erp/dashboard', icon: Boxes },
               { label: 'Packing & Dispatch', to: '/erp/dispatch', icon: Truck },
               { label: 'Sales Orders', to: '/orders', icon: ShoppingCart },
+              { label: 'Notifications', to: '/notifications', icon: Bell },
+              { label: 'Settings', to: '/settings', icon: Settings },
+            ],
+          },
+        ];
+      case 'ACCOUNTANT':
+        return [
+          {
+            title: 'Accounts & Payments',
+            items: [
+              { label: 'Accounts Dashboard', to: '/accounts', icon: IndianRupee },
+              { label: 'Payment Requests', to: '/accounts?tab=requests', icon: FileText },
+              { label: 'Vendor PO Payables', to: '/accounts?tab=payables', icon: Package },
+              { label: 'Customer Receipts', to: '/accounts?tab=receipts', icon: Receipt },
+              { label: 'Approval Audit Log', to: '/accounts?tab=audit', icon: ShieldCheck },
               { label: 'Notifications', to: '/notifications', icon: Bell },
               { label: 'Settings', to: '/settings', icon: Settings },
             ],

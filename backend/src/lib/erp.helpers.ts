@@ -174,7 +174,7 @@ export async function notifyUsers(
  * Records an immutable approval log entry.
  */
 export async function recordApprovalLog(params: {
-  entityType: 'LEAD' | 'QUOTATION' | 'SALES_ORDER' | 'PURCHASE_REQUEST';
+  entityType: 'LEAD' | 'QUOTATION' | 'SALES_ORDER' | 'PURCHASE_REQUEST' | 'PAYMENT_REQUEST';
   entityId: string;
   entityNumber?: string | null;
   action: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED';

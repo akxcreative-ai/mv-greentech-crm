@@ -47,6 +47,8 @@ export const Badge: React.FC<BadgeProps> = ({
         'READY_TO_START',
         'READY_FOR_DISPATCH',
         'INVENTORY_CHECKED',
+        'PAID',
+        'VERIFIED',
       ].includes(s)
     ) {
       computedVariant = 'success';
@@ -60,6 +62,7 @@ export const Badge: React.FC<BadgeProps> = ({
         'IN_PRODUCTION',
         'PENDING',
         'PENDING_APPROVAL',
+        'PENDING_VERIFICATION',
         'NEGOTIATION',
         'MATERIAL_PENDING',
         'QUALITY_INSPECTION',
@@ -79,7 +82,7 @@ export const Badge: React.FC<BadgeProps> = ({
     } else if (['DIRECTOR', 'ADMINISTRATOR'].includes(s)) {
       computedVariant = 'purple';
     } else if (
-      ['SALES_HEAD', 'SALESPERSON', 'CUSTOMER_SUPPORT', 'PURCHASE_STORES', 'PRODUCTION', 'QUALITY', 'DISPATCH'].includes(s)
+      ['SALES_HEAD', 'SALESPERSON', 'CUSTOMER_SUPPORT', 'PURCHASE_STORES', 'PRODUCTION', 'QUALITY', 'DISPATCH', 'ACCOUNTANT'].includes(s)
     ) {
       computedVariant = 'teal';
     }

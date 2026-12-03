@@ -31,6 +31,7 @@ import erpPurchaseRoutes from './routes/erpPurchase.routes';
 import erpProductionRoutes from './routes/erpProduction.routes';
 import erpDispatchRoutes from './routes/erpDispatch.routes';
 import erpDashboardRoutes from './routes/erpDashboard.routes';
+import paymentRoutes from './routes/payment.routes';
 
 const app = express();
 
@@ -95,6 +96,7 @@ const registerRoutes = (prefix: string) => {
   app.use(`${prefix}/erp`, erpPurchaseRoutes);
   app.use(`${prefix}/erp`, erpProductionRoutes);
   app.use(`${prefix}/erp`, erpDispatchRoutes);
+  app.use(`${prefix}/payments`, paymentRoutes);
 };
 
 registerRoutes('/api/v1');

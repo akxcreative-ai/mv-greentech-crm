@@ -53,13 +53,20 @@ model User {
 
   // ERP & Supply Chain Back-Relations
   approvalLogs          ApprovalLog[]
-  purchaseRequests      PurchaseRequest[]    @relation("PrRequestedBy")
-  purchaseOrdersCreated PurchaseOrder[]      @relation("PoCreatedBy")
-  goodsReceiptsReceived GoodsReceipt[]       @relation("GrnReceivedBy")
-  qualityInspections    QualityInspection[]  @relation("QcInspector")
-  dispatchesCreated     Dispatch[]           @relation("DispatchCreatedBy")
+  purchaseRequests      PurchaseRequest[]      @relation("PrRequestedBy")
+  purchaseOrdersCreated PurchaseOrder[]        @relation("PoCreatedBy")
+  goodsReceiptsReceived GoodsReceipt[]         @relation("GrnReceivedBy")
+  qualityInspections    QualityInspection[]    @relation("QcInspector")
+  dispatchesCreated     Dispatch[]             @relation("DispatchCreatedBy")
   deliveriesConfirmed   DeliveryConfirmation[] @relation("DeliveryConfirmedBy")
-  stockTransactions     StockTransaction[]   @relation("StockTxCreatedBy")
+  stockTransactions     StockTransaction[]     @relation("StockTxCreatedBy")
+
+  // Accounts & Payment Approvals Back-Relations
+  paymentRequestsCreated  PaymentRequest[]  @relation("PaymentRequestedBy")
+  paymentRequestsApproved PaymentRequest[]  @relation("PaymentApprovedBy")
+  paymentRequestsPaid     PaymentRequest[]  @relation("PaymentPaidBy")
+  customerPaymentsLogged  CustomerPayment[] @relation("CustomerPaymentSubmittedBy")
+  customerPaymentsVerified CustomerPayment[] @relation("CustomerPaymentVerifiedBy")
 
   @@index([role])
   @@index([isActive])
@@ -75,6 +82,7 @@ enum Role {
   PRODUCTION
   QUALITY
   DISPATCH
+  ACCOUNTANT
 }
 
 enum ApprovalStatus {
@@ -503,6 +511,8 @@ model Order {
   purchaseRequests  PurchaseRequest[]
   productionOrders  ProductionOrder[]
   dispatches        Dispatch[]
+  paymentRequests   PaymentRequest[]
+  customerPayments  CustomerPayment[]
 
   @@index([customerId])
   @@index([leadId])
@@ -825,6 +835,7 @@ model Vendor {
   purchaseRequests PurchaseRequest[]
   purchaseOrders   PurchaseOrder[]
   goodsReceipts    GoodsReceipt[]
+  paymentRequests  PaymentRequest[]
 
   @@index([name])
   @@index([status])
@@ -914,6 +925,7 @@ model PurchaseOrder {
   createdBy       User                @relation("PoCreatedBy", fields: [createdById], references: [id])
   items           PurchaseOrderItem[]
   goodsReceipts   GoodsReceipt[]
+  paymentRequests PaymentRequest[]
 
   @@index([vendorId])
   @@index([status])
@@ -1172,7 +1184,7 @@ model DeliveryConfirmation {
 
 model ApprovalLog {
   id           String   @id @default(uuid())
-  entityType   String   // LEAD, QUOTATION, SALES_ORDER, PURCHASE_REQUEST
+  entityType   String   // LEAD, QUOTATION, SALES_ORDER, PURCHASE_REQUEST, PAYMENT_REQUEST
   entityId     String
   entityNumber String?
   action       String   // SUBMITTED, APPROVED, REJECTED, REVISION_REQUESTED
@@ -1185,4 +1197,118 @@ model ApprovalLog {
   @@index([entityType, entityId])
   @@index([actedById])
   @@index([createdAt])
+}
+
+// ─── ACCOUNTS & PAYMENT APPROVAL WORKFLOW ───────────────────
+
+enum PaymentCategory {
+  VENDOR_PO
+  FREIGHT_LOGISTICS
+  UTILITY_RENT
+  SALARY_REIMBURSEMENT
+  CUSTOMER_REFUND
+  GENERAL_EXPENSE
+}
+
+enum PaymentMode {
+  NEFT
+  RTGS
+  IMPS
+  UPI
+  CHEQUE
+  CASH
+  BANK_TRANSFER
+}
+
+enum PaymentRequestStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REVISION_REQUESTED
+  REJECTED
+  PAID
+  CANCELLED
+}
+
+model PaymentRequest {
+  id                 String               @id @default(uuid())
+  requestNumber      String               @unique
+  category           PaymentCategory      @default(VENDOR_PO)
+  payeeName          String
+  payeeBankDetails   String?              @db.Text
+  vendorId           String?
+  purchaseOrderId    String?
+  orderId            String?
+  amount             Decimal              @db.Decimal(15, 2)
+  currency           String               @default("INR")
+  paymentMode        PaymentMode          @default(NEFT)
+  dueDate            DateTime?
+  description        String               @db.Text
+  accountantRemarks  String?              @db.Text
+  supportingDocUrl   String?              @db.Text
+  supportingDocName  String?
+  status             PaymentRequestStatus @default(PENDING_APPROVAL)
+  approvalStatus     ApprovalStatus       @default(PENDING)
+  requestedById      String
+  approvedById       String?
+  approvedAt         DateTime?
+  directorRemarks    String?              @db.Text
+  directorDocUrl     String?              @db.Text
+  directorDocName    String?
+  utrNumber          String?
+  paidAt             DateTime?
+  paymentReceiptUrl  String?              @db.Text
+  paymentReceiptName String?
+  paidById           String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  vendor        Vendor?        @relation(fields: [vendorId], references: [id])
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  order         Order?         @relation(fields: [orderId], references: [id])
+  requestedBy   User           @relation("PaymentRequestedBy", fields: [requestedById], references: [id])
+  approvedBy    User?          @relation("PaymentApprovedBy", fields: [approvedById], references: [id])
+  paidBy        User?          @relation("PaymentPaidBy", fields: [paidById], references: [id])
+
+  @@index([status])
+  @@index([approvalStatus])
+  @@index([requestedById])
+  @@index([vendorId])
+  @@index([purchaseOrderId])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+enum CustomerPaymentStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+}
+
+model CustomerPayment {
+  id            String                @id @default(uuid())
+  receiptNumber String                @unique
+  orderId       String
+  amount        Decimal               @db.Decimal(15, 2)
+  currency      String                @default("INR")
+  paymentMode   PaymentMode           @default(NEFT)
+  utrNumber     String?
+  paymentDate   DateTime              @default(now())
+  proofUrl      String?               @db.Text
+  proofName     String?
+  notes         String?               @db.Text
+  status        CustomerPaymentStatus @default(PENDING_VERIFICATION)
+  submittedById String
+  verifiedById  String?
+  verifiedAt    DateTime?
+  verifyRemarks String?               @db.Text
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  submittedBy User  @relation("CustomerPaymentSubmittedBy", fields: [submittedById], references: [id])
+  verifiedBy  User? @relation("CustomerPaymentVerifiedBy", fields: [verifiedById], references: [id])
+
+  @@index([orderId])
+  @@index([status])
+  @@index([submittedById])
 }

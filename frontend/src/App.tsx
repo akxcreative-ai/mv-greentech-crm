@@ -41,6 +41,7 @@ import { ProductionPage } from './pages/erp/ProductionPage';
 import { QualityControlPage } from './pages/erp/QualityControlPage';
 import { DispatchPage } from './pages/erp/DispatchPage';
 import { ErpReportsPage } from './pages/erp/ErpReportsPage';
+import { AccountsPaymentsPage } from './pages/AccountsPaymentsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -179,6 +180,14 @@ export function App() {
                 element={
                   <ProtectedRoute allowedRoles={['DIRECTOR', 'ADMINISTRATOR', 'PURCHASE_STORES']}>
                     <ErpReportsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="accounts"
+                element={
+                  <ProtectedRoute allowedRoles={['ACCOUNTANT', 'DIRECTOR', 'ADMINISTRATOR']}>
+                    <AccountsPaymentsPage />
                   </ProtectedRoute>
                 }
               />
