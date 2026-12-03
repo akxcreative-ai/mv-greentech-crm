@@ -35,6 +35,7 @@ const erpProduction_routes_1 = __importDefault(require("./routes/erpProduction.r
 const erpDispatch_routes_1 = __importDefault(require("./routes/erpDispatch.routes"));
 const erpDashboard_routes_1 = __importDefault(require("./routes/erpDashboard.routes"));
 const payment_routes_1 = __importDefault(require("./routes/payment.routes"));
+const portal_routes_1 = __importDefault(require("./routes/portal.routes"));
 const app = (0, express_1.default)();
 // Security
 app.use((0, helmet_1.default)({ contentSecurityPolicy: false }));
@@ -55,6 +56,7 @@ app.use((0, cors_1.default)({
 const limiter = (0, express_rate_limit_1.default)({ windowMs: 15 * 60 * 1000, max: 500 });
 app.use(limiter);
 const authLimiter = (0, express_rate_limit_1.default)({ windowMs: 15 * 60 * 1000, max: 20, message: { success: false, error: 'Too many attempts. Try again later.' } });
+const portalLimiter = (0, express_rate_limit_1.default)({ windowMs: 15 * 60 * 1000, max: 120, message: { success: false, error: 'Too many requests. Try again later.' } });
 // Parsing
 app.use(express_1.default.json({ limit: '35mb' }));
 app.use(express_1.default.urlencoded({ extended: true, limit: '35mb' }));
@@ -70,6 +72,7 @@ app.get('/api/health', (_req, res) => {
 // Routes (Mounted at both /api/v1 and /v1 for complete client compatibility)
 const registerRoutes = (prefix) => {
     app.use(`${prefix}/auth`, authLimiter, auth_routes_1.default);
+    app.use(`${prefix}/portal`, portalLimiter, portal_routes_1.default);
     app.use(`${prefix}/users`, user_routes_1.default);
     app.use(`${prefix}/customers`, customer_routes_1.default);
     app.use(`${prefix}/leads`, lead_routes_1.default);
