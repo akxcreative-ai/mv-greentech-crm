@@ -157,7 +157,7 @@ const calculateTotals = (items) => {
         totalAmount: new client_1.Prisma.Decimal(grandTotal.toFixed(2)),
     };
 };
-// Helper function to build PDF buffer for a quotation
+// Helper function to build PDF buffer for a quotation with dynamic row heights & clean pagination
 function buildQuotationPdfBuffer(quotation, companyData) {
     return new Promise((resolve, reject) => {
         const doc = new pdfkit_1.default({ margin: 40, size: 'A4' });
@@ -172,47 +172,63 @@ function buildQuotationPdfBuffer(quotation, companyData) {
         const bankName = companyData.bankName || 'HDFC Bank Ltd';
         const bankAccount = companyData.bankAccount || '50200067891234';
         const bankIfsc = companyData.bankIfsc || 'HDFC0001234';
+        const pageBottomLimit = doc.page.height - 50;
         // Header: Dynamic Company Details
         doc
             .fontSize(20)
             .fillColor('#0f4c3a')
-            .text(companyName, { align: 'left' });
+            .text(companyName, 40, 40, { align: 'left', width: 515 });
         doc
             .fontSize(9)
             .fillColor('#555555')
-            .text(companyAddress, { align: 'left' })
-            .text(`GSTIN: ${companyGst}${companyCin ? ` | CIN: ${companyCin}` : ''}`)
-            .moveDown(0.5);
-        // Divider
+            .text(companyAddress, 40, doc.y + 2, { align: 'left', width: 515 })
+            .text(`GSTIN: ${companyGst}${companyCin ? ` | CIN: ${companyCin}` : ''}`, 40, doc.y + 2, { width: 515 });
+        const headerDividerY = doc.y + 8;
         doc
             .strokeColor('#0f4c3a')
             .lineWidth(2)
-            .moveTo(40, doc.y)
-            .lineTo(555, doc.y)
-            .stroke()
-            .moveDown(0.8);
-        // Document Title
-        const titleY = doc.y;
+            .moveTo(40, headerDividerY)
+            .lineTo(555, headerDividerY)
+            .stroke();
+        // Document Title & Meta Details
+        const titleY = headerDividerY + 12;
         doc
             .fontSize(16)
             .fillColor('#222222')
-            .text('COMMERCIAL QUOTATION', 40, titleY, { align: 'left' })
+            .text('COMMERCIAL QUOTATION', 40, titleY, { align: 'left', width: 280 })
             .fontSize(10)
-            .fillColor('#777777')
-            .text(`Status: ${quotation.status}`, 40, titleY + 20);
-        // Meta details on the right
+            .fillColor('#64748b')
+            .text(`Status: ${String(quotation.status || '').replace(/_/g, ' ')}`, 40, titleY + 22, { width: 280 });
+        const qDateStr = new Date(quotation.quotationDate).toISOString().split('T')[0];
+        const vDateStr = new Date(quotation.validityDate).toISOString().split('T')[0];
+        const repName = quotation.user
+            ? `${quotation.user.firstName || ''} ${quotation.user.lastName || ''}`.trim()
+            : 'Sales Team';
         doc
             .fontSize(9)
             .fillColor('#333333')
-            .text(`Quote No: ${quotation.quotationNumber}`, 320, titleY, { align: 'right' })
-            .text(`Date: ${quotation.quotationDate.toISOString().split('T')[0]}`, 320, titleY + 14, { align: 'right' })
-            .text(`Valid Until: ${quotation.validityDate.toISOString().split('T')[0]}`, 320, titleY + 28, { align: 'right' })
-            .text(`Sales Rep: ${quotation.user.firstName} ${quotation.user.lastName}`, 320, titleY + 42, { align: 'right' });
-        doc.y = titleY + 65;
-        // Customer Info Box
-        const boxY = doc.y;
+            .text(`Quote No: ${quotation.quotationNumber}`, 325, titleY, { width: 230, align: 'right' })
+            .text(`Date: ${qDateStr}`, 325, titleY + 14, { width: 230, align: 'right' })
+            .text(`Valid Until: ${vDateStr}`, 325, titleY + 28, { width: 230, align: 'right' })
+            .text(`Sales Rep: ${repName}`, 325, titleY + 42, { width: 230, align: 'right' });
+        // Customer Info Box (dynamic height to avoid address/name overlap)
+        const boxY = titleY + 64;
+        const custName = quotation.customer?.name || 'Customer';
+        const custAddress = [
+            quotation.customer?.address,
+            quotation.customer?.city,
+            quotation.customer?.state,
+            quotation.customer?.country,
+        ]
+            .filter(Boolean)
+            .join(', ');
+        doc.fontSize(10);
+        const nameH = doc.heightOfString(custName, { width: 290 });
+        doc.fontSize(8.5);
+        const addrH = custAddress ? doc.heightOfString(custAddress, { width: 290 }) : 0;
+        const boxHeight = Math.max(58, Math.ceil(26 + nameH + addrH + 12));
         doc
-            .rect(40, boxY, 515, 60)
+            .rect(40, boxY, 515, boxHeight)
             .fillColor('#f8f9fa')
             .fill()
             .strokeColor('#e2e8f0')
@@ -220,53 +236,78 @@ function buildQuotationPdfBuffer(quotation, companyData) {
             .stroke();
         doc
             .fillColor('#0f4c3a')
-            .fontSize(10)
-            .text('QUOTATION FOR:', 50, boxY + 8)
+            .fontSize(9.5)
+            .text('QUOTATION FOR:', 50, boxY + 8, { width: 290 })
             .fillColor('#111827')
             .fontSize(10)
-            .text(quotation.customer.name, 50, boxY + 22)
+            .text(custName, 50, boxY + 22, { width: 290 });
+        if (custAddress) {
+            doc
+                .fontSize(8.5)
+                .fillColor('#4b5563')
+                .text(custAddress, 50, boxY + 24 + nameH, { width: 290 });
+        }
+        doc
             .fontSize(9)
             .fillColor('#4b5563')
-            .text(`${quotation.customer.address || ''}${quotation.customer.city ? `, ${quotation.customer.city}` : ''}${quotation.customer.country ? `, ${quotation.customer.country}` : ''}`, 50, boxY + 36)
-            .text(`GSTIN: ${quotation.customer.gstNumber || 'N/A'}`, 350, boxY + 22);
-        doc.y = boxY + 75;
-        // Line Items Table Header
-        const tableTop = doc.y;
-        doc
-            .rect(40, tableTop, 515, 20)
-            .fillColor('#0f4c3a')
-            .fill();
-        doc
-            .fillColor('#ffffff')
-            .fontSize(8)
-            .text('#', 45, tableTop + 5, { width: 20 })
-            .text('Description', 70, tableTop + 5, { width: 190 })
-            .text('Qty', 265, tableTop + 5, { width: 35, align: 'right' })
-            .text('Unit', 305, tableTop + 5, { width: 35, align: 'center' })
-            .text('Unit Price', 345, tableTop + 5, { width: 60, align: 'right' })
-            .text('Tax %', 410, tableTop + 5, { width: 40, align: 'right' })
-            .text(`Total (${quotation.currency})`, 455, tableTop + 5, { width: 95, align: 'right' });
-        let currentY = tableTop + 24;
-        // Line Items
-        quotation.items.forEach((item, index) => {
-            const isEven = index % 2 === 0;
-            if (isEven) {
-                doc.rect(40, currentY - 2, 515, 18).fillColor('#fafafa').fill();
+            .text(`GSTIN: ${quotation.customer?.gstNumber || 'N/A'}`, 350, boxY + 22, { width: 195, align: 'right' });
+        const drawTableHeader = (y) => {
+            doc.rect(40, y, 515, 22).fillColor('#0f4c3a').fill();
+            doc
+                .fillColor('#ffffff')
+                .fontSize(8)
+                .text('#', 45, y + 6, { width: 18 })
+                .text('Description', 68, y + 6, { width: 197 })
+                .text('Qty', 270, y + 6, { width: 32, align: 'right' })
+                .text('Unit', 306, y + 6, { width: 34, align: 'center' })
+                .text('Unit Price', 344, y + 6, { width: 62, align: 'right' })
+                .text('Tax %', 410, y + 6, { width: 40, align: 'right' })
+                .text(`Total (${quotation.currency})`, 454, y + 6, { width: 96, align: 'right' });
+            return y + 22;
+        };
+        let currentY = drawTableHeader(boxY + boxHeight + 14);
+        // Line Items with dynamic wrapped description height
+        (quotation.items || []).forEach((item, index) => {
+            const descText = String(item.description || '').trim();
+            doc.fontSize(8);
+            const descHeight = doc.heightOfString(descText || '—', { width: 197 });
+            const rowHeight = Math.max(22, Math.ceil(descHeight) + 10);
+            // Page break before row if it won't fit cleanly
+            if (currentY + rowHeight > pageBottomLimit - 30) {
+                doc.addPage();
+                currentY = drawTableHeader(45);
             }
+            const isEven = index % 2 === 0;
+            doc
+                .rect(40, currentY, 515, rowHeight)
+                .fillColor(isEven ? '#f8fafc' : '#ffffff')
+                .fill();
+            const textY = currentY + 5;
             doc
                 .fillColor('#333333')
                 .fontSize(8)
-                .text(String(index + 1), 45, currentY, { width: 20 })
-                .text(item.description, 70, currentY, { width: 190 })
-                .text(item.quantity.toString(), 265, currentY, { width: 35, align: 'right' })
-                .text(item.unit, 305, currentY, { width: 35, align: 'center' })
-                .text(Number(item.unitPrice).toFixed(2), 345, currentY, { width: 60, align: 'right' })
-                .text(`${Number(item.taxRate).toFixed(1)}%`, 410, currentY, { width: 40, align: 'right' })
-                .text(Number(item.lineTotal).toFixed(2), 455, currentY, { width: 95, align: 'right' });
-            currentY += 18;
+                .text(String(index + 1), 45, textY, { width: 18 })
+                .text(descText || '—', 68, textY, { width: 197 })
+                .text(String(item.quantity), 270, textY, { width: 32, align: 'right' })
+                .text(item.unit || 'PCS', 306, textY, { width: 34, align: 'center' })
+                .text(Number(item.unitPrice).toFixed(2), 344, textY, { width: 62, align: 'right' })
+                .text(`${Number(item.taxRate).toFixed(1)}%`, 410, textY, { width: 40, align: 'right' })
+                .text(Number(item.lineTotal).toFixed(2), 454, textY, { width: 96, align: 'right' });
+            currentY += rowHeight;
+            doc
+                .strokeColor('#e2e8f0')
+                .lineWidth(0.5)
+                .moveTo(40, currentY)
+                .lineTo(555, currentY)
+                .stroke();
         });
-        // Divider
-        doc.moveTo(40, currentY + 4).lineTo(555, currentY + 4).strokeColor('#e2e8f0').stroke();
+        // Ensure enough room for Summary Totals block
+        const hasDiscount = Number(quotation.discountAmount) > 0;
+        const summaryHeightNeeded = hasDiscount ? 95 : 80;
+        if (currentY + summaryHeightNeeded > pageBottomLimit) {
+            doc.addPage();
+            currentY = 45;
+        }
         currentY += 12;
         // Summary Totals on Right
         const summaryX = 350;
@@ -276,7 +317,7 @@ function buildQuotationPdfBuffer(quotation, companyData) {
             .text('Subtotal:', summaryX, currentY, { width: 90, align: 'left' })
             .text(`${quotation.currency} ${Number(quotation.subtotal).toFixed(2)}`, 450, currentY, { width: 105, align: 'right' });
         currentY += 15;
-        if (Number(quotation.discountAmount) > 0) {
+        if (hasDiscount) {
             doc
                 .text('Discount:', summaryX, currentY, { width: 90, align: 'left' })
                 .text(`- ${quotation.currency} ${Number(quotation.discountAmount).toFixed(2)}`, 450, currentY, { width: 105, align: 'right' });
@@ -285,42 +326,51 @@ function buildQuotationPdfBuffer(quotation, companyData) {
         doc
             .text('Tax Amount:', summaryX, currentY, { width: 90, align: 'left' })
             .text(`${quotation.currency} ${Number(quotation.taxAmount).toFixed(2)}`, 450, currentY, { width: 105, align: 'right' });
-        currentY += 16;
-        doc.rect(summaryX - 5, currentY - 3, 215, 20).fillColor('#e6f4ea').fill();
+        currentY += 18;
+        doc.rect(summaryX - 5, currentY - 3, 215, 22).fillColor('#e6f4ea').fill();
         doc
             .fontSize(10)
             .fillColor('#0f4c3a')
-            .text('Grand Total:', summaryX, currentY + 2, { width: 90, align: 'left' })
-            .text(`${quotation.currency} ${Number(quotation.totalAmount).toFixed(2)}`, 450, currentY + 2, { width: 105, align: 'right' });
-        currentY += 35;
-        // Terms and Notes
-        if (doc.y > 680) {
+            .text('Grand Total:', summaryX, currentY + 3, { width: 90, align: 'left' })
+            .text(`${quotation.currency} ${Number(quotation.totalAmount).toFixed(2)}`, 450, currentY + 3, { width: 105, align: 'right' });
+        currentY += 36;
+        // Terms and Notes (with page break guard based on currentY)
+        if (currentY + 120 > pageBottomLimit) {
             doc.addPage();
-            currentY = 50;
+            currentY = 45;
         }
         doc
             .fontSize(10)
             .fillColor('#0f4c3a')
-            .text('Terms & Conditions:', 40, currentY)
-            .moveDown(0.3);
+            .text('Terms & Conditions:', 40, currentY, { width: 515 });
+        currentY = doc.y + 4;
         doc
             .fontSize(8)
             .fillColor('#4b5563')
-            .text(`1. Payment Terms: ${quotation.paymentTerms || 'Standard Payment Terms apply.'}`)
-            .text(`2. Delivery Terms: ${quotation.deliveryTerms || 'Subject to dispatch confirmation.'}`)
-            .text(`3. Validity: This quotation is valid until ${quotation.validityDate.toISOString().split('T')[0]}.`);
+            .text(`1. Payment Terms: ${quotation.paymentTerms || 'Standard Payment Terms apply.'}`, 40, currentY, { width: 515 })
+            .text(`2. Delivery Terms: ${quotation.deliveryTerms || 'Subject to dispatch confirmation.'}`, 40, doc.y + 2, { width: 515 })
+            .text(`3. Validity: This quotation is valid until ${vDateStr}.`, 40, doc.y + 2, { width: 515 });
         if (bankName && bankAccount) {
+            const bankY = doc.y + 8;
             doc
-                .moveDown(0.3)
                 .fontSize(9)
                 .fillColor('#0f4c3a')
-                .text('Bank Payment Credentials for RTGS / NEFT / IMPS:')
+                .text('Bank Payment Credentials for RTGS / NEFT / IMPS:', 40, bankY, { width: 515 })
                 .fontSize(8)
                 .fillColor('#4b5563')
-                .text(`Bank Name: ${bankName} | Account No: ${bankAccount} | IFSC Code: ${bankIfsc}`);
+                .text(`Bank Name: ${bankName} | Account No: ${bankAccount} | IFSC Code: ${bankIfsc}`, 40, doc.y + 2, { width: 515 });
+        }
+        if (quotation.specifications) {
+            doc
+                .fontSize(8)
+                .fillColor('#4b5563')
+                .text(`Specifications: ${quotation.specifications}`, 40, doc.y + 6, { width: 515 });
         }
         if (quotation.notes) {
-            doc.moveDown(0.5).text(`Notes: ${quotation.notes}`);
+            doc
+                .fontSize(8)
+                .fillColor('#4b5563')
+                .text(`Notes: ${quotation.notes}`, 40, doc.y + 6, { width: 515 });
         }
         doc.end();
     });
