@@ -543,4 +543,79 @@ router.put(
   }
 );
 
+// DELETE /:id - Permanently delete a Sales Order and release any reserved inventory (Director / Administrator)
+router.delete(
+  '/:id',
+  requireRole('ADMINISTRATOR', 'DIRECTOR'),
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { id } = req.params;
+
+      const order = await prisma.order.findUnique({
+        where: { id },
+        include: {
+          customer: { select: { name: true } },
+          stockReservations: { where: { status: 'ACTIVE' } },
+          productionOrders: { select: { id: true } },
+        },
+      });
+
+      if (!order) {
+        res.status(404).json({ success: false, error: 'Sales Order not found' });
+        return;
+      }
+
+      await prisma.$transaction(async (tx) => {
+        // Release any active stock reservations back to central inventory
+        for (const resv of order.stockReservations) {
+          const inv = await ensureInventoryRecord(tx, resv.itemId);
+          const nextReserved = Math.max(0, Number(inv.reservedQty) - Number(resv.quantity));
+          await tx.inventory.update({
+            where: { itemId: resv.itemId },
+            data: { reservedQty: nextReserved },
+          });
+          await syncInventoryTotals(tx, resv.itemId);
+        }
+
+        // Remove dependent child records cleanly
+        const prodIds = order.productionOrders.map((p) => p.id);
+        if (prodIds.length > 0) {
+          await tx.qualityInspection.deleteMany({ where: { productionOrderId: { in: prodIds } } });
+        }
+        await tx.dispatch.deleteMany({ where: { orderId: id } });
+        await tx.productionOrder.deleteMany({ where: { orderId: id } });
+        await tx.stockReservation.deleteMany({ where: { orderId: id } });
+        await tx.customerPayment.deleteMany({ where: { orderId: id } });
+        await tx.purchaseRequest.updateMany({ where: { orderId: id }, data: { orderId: null } });
+        await tx.paymentRequest.updateMany({ where: { orderId: id }, data: { orderId: null } });
+        await tx.approvalLog.deleteMany({ where: { entityType: 'SALES_ORDER', entityId: id } });
+        await tx.orderItem.deleteMany({ where: { orderId: id } });
+        await tx.order.delete({ where: { id } });
+
+        await tx.auditLog.create({
+          data: {
+            userId: req.user!.id,
+            action: 'DELETE',
+            entity: 'Order',
+            entityId: id,
+            changes: {
+              orderNumber: order.orderNumber,
+              customerName: order.customer?.name || null,
+              totalAmount: order.totalAmount.toString(),
+              deletedAt: new Date().toISOString(),
+            },
+          },
+        });
+      });
+
+      res.json({
+        success: true,
+        message: `Sales Order ${order.orderNumber} permanently deleted.`,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 export default router;

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ShoppingCart, CheckCircle, XCircle, Eye } from 'lucide-react';
+import { ShoppingCart, CheckCircle, XCircle, Eye, Trash2 } from 'lucide-react';
 import { ordersApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import type { Order, Column, OrderStatus } from '../lib/types';
@@ -63,6 +63,20 @@ export const OrdersPage: React.FC = () => {
       setDetailOrder(null);
     },
     onError: (err: any) => alert(err.response?.data?.error || 'Failed to process Sales Order approval'),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => ordersApi.delete(id),
+    onSuccess: (res: any) => {
+      setApprovalMessage(res.message || 'Sales Order permanently deleted.');
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['director-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['sales-head-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['erp-dashboard'] });
+      setDetailOrder(null);
+    },
+    onError: (err: any) => alert(err.response?.data?.error || 'Failed to permanently delete Sales Order'),
   });
 
   const columns: Column<Order>[] = [
@@ -180,6 +194,25 @@ export const OrdersPage: React.FC = () => {
             >
               Update Status
             </Button>
+          )}
+
+          {isDirector && (
+            <button
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Are you sure you want to PERMANENTLY delete Sales Order ${o.orderNumber} (${o.customer?.name || 'Customer'})?\n\nThis action cannot be undone.`
+                  )
+                ) {
+                  deleteMutation.mutate(o.id);
+                }
+              }}
+              disabled={deleteMutation.isPending}
+              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+              title="Permanently Delete Sales Order"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
           )}
         </div>
       ),

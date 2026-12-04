@@ -316,6 +316,10 @@ export const ordersApi = {
     const res = await api.put(`/v1/orders/${id}/approval`, data);
     return res.data;
   },
+  delete: async (id: string): Promise<ApiResponse<{ message: string }>> => {
+    const res = await api.delete(`/v1/orders/${id}`);
+    return res.data;
+  },
 };
 
 export const followUpsApi = {

@@ -13,7 +13,7 @@ router.get('/stats', async (req, res, next) => {
         const userId = isSalesperson ? req.user.id : req.query.userId;
         const leadWhere = { isArchived: false };
         const followUpWhere = {};
-        const orderWhere = { status: { not: 'CANCELLED' } };
+        const orderWhere = { status: { not: 'CANCELLED' }, approvalStatus: { not: 'REJECTED' } };
         const targetWhere = {};
         if (userId) {
             leadWhere.accountOwnerId = userId;

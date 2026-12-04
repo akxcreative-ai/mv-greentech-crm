@@ -15,7 +15,7 @@ router.get('/stats', async (req: Request, res: Response, next: NextFunction): Pr
 
     const leadWhere: any = { isArchived: false };
     const followUpWhere: any = {};
-    const orderWhere: any = { status: { not: 'CANCELLED' } };
+    const orderWhere: any = { status: { not: 'CANCELLED' }, approvalStatus: { not: 'REJECTED' } };
     const targetWhere: any = {};
 
     if (userId) {
