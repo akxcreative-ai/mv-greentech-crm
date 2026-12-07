@@ -58,7 +58,16 @@ const contactSchema = zod_1.z.object({
     mobile: zod_1.z.string().trim().min(6, 'Contact number is required').max(20),
     email: zod_1.z.string().trim().toLowerCase().email('Valid contact email is required'),
 });
-const registerSchema = zod_1.z
+const basicRegisterSchema = zod_1.z.object({
+    firstName: zod_1.z.string().trim().min(1, 'First name is required').max(60),
+    lastName: zod_1.z.string().trim().min(1, 'Last name is required').max(60),
+    email: zod_1.z.string().trim().toLowerCase().email('A valid email is required').max(160),
+    phone: zod_1.z.string().trim().min(6, 'Phone number is required').max(20),
+    password: zod_1.z.string().min(8, 'Password must be at least 8 characters').max(100),
+});
+/** A customer has finished the Customer Registration Form once the company address block is on file. */
+const isProfileComplete = (c) => Boolean(c.address && c.city && c.state && c.country && c.postalCode);
+const profileSchema = zod_1.z
     .object({
     name: zod_1.z.string().trim().min(2, 'Name of customer is required').max(200),
     contacts: zod_1.z.array(contactSchema).min(1, 'Add at least one contact person').max(10),
@@ -79,7 +88,6 @@ const registerSchema = zod_1.z
         .max(2)
         .optional()
         .default([]),
-    password: zod_1.z.string().min(8, 'Password must be at least 8 characters').max(100),
 })
     .superRefine((v, ctx) => {
     const india = v.country.trim().toLowerCase() === 'india';
@@ -140,19 +148,15 @@ const quoteRequestSchema = zod_1.z.object({
     message: zod_1.z.string().trim().max(2000).optional().default(''),
 });
 // ─── Public: register / login / reset ──────────────────────
-router.post('/register', (0, validate_1.validate)(registerSchema), async (req, res, next) => {
+router.post('/register', (0, validate_1.validate)(basicRegisterSchema), async (req, res, next) => {
     try {
         const b = req.body;
-        const loginId = b.contacts[0].email;
-        const [dupAccount, dupGst] = await Promise.all([
-            prisma_1.prisma.customerAccount.findUnique({ where: { loginId } }),
-            b.gstin ? prisma_1.prisma.customer.findFirst({ where: { gstNumber: b.gstin }, select: { id: true } }) : Promise.resolve(null),
-        ]);
-        if (dupAccount || dupGst) {
-            // Deliberately vague: do not reveal whether an existing customer holds this GSTIN.
+        const loginId = b.email;
+        const fullName = `${b.firstName} ${b.lastName}`.trim();
+        if (await prisma_1.prisma.customerAccount.findUnique({ where: { loginId } })) {
             res.status(409).json({
                 success: false,
-                error: 'This email or GSTIN is already registered. Please log in, or contact MV Greentech sales if you need help.',
+                error: 'This email is already registered. Please log in, or use "Password reset request" if you forgot your password.',
             });
             return;
         }
@@ -171,38 +175,22 @@ router.post('/register', (0, validate_1.validate)(registerSchema), async (req, r
                 const customer = await prisma_1.prisma.customer.create({
                     data: {
                         customerCode,
-                        name: b.name,
-                        address: b.billingAddress,
-                        city: b.city,
-                        district: b.district,
-                        state: b.state,
-                        country: b.country,
-                        postalCode: b.postalCode,
-                        gstNumber: b.gstin || null,
-                        panNumber: b.pan || null,
+                        // Placeholder until the customer fills in the Customer Registration Form with the company name.
+                        name: fullName,
                         registeredViaPortal: true,
-                        contacts: {
-                            create: b.contacts.map((c, i) => ({
-                                name: c.name,
-                                designation: c.designation || null,
-                                mobile: c.mobile,
-                                email: c.email,
-                                isPrimary: i === 0,
-                            })),
-                        },
-                        turnovers: { create: b.turnovers.map((t) => ({ year: t.year, amount: t.amount, currency: t.currency })) },
+                        contacts: { create: [{ name: fullName, mobile: b.phone, email: loginId, isPrimary: true }] },
                         portalAccount: { create: { loginId, passwordHash } },
                     },
                     include: { portalAccount: true },
                 });
                 created = { customerId: customer.id, customerCode };
                 const token = (0, portalAuth_1.signPortalToken)({ accountId: customer.portalAccount.id, customerId: customer.id, loginId });
-                mail(loginId, 'Welcome to MV Greentech Customer Portal', emailShell('Registration successful', `<p>Dear ${esc(b.contacts[0].name)},</p>
-             <p>Thank you for registering <b>${esc(b.name)}</b>. Your customer code is <b>${esc(customerCode)}</b>.</p>
-             <p>Your user ID is <b>${esc(loginId)}</b>. You can now place purchase orders and request quotations online.</p>`, { label: 'Open Customer Portal', url: `${PORTAL_URL}/portal/login` }));
+                mail(loginId, 'Welcome to MV Greentech Customer Portal', emailShell('Account created', `<p>Dear ${esc(b.firstName)},</p>
+             <p>Your customer portal account has been created. Your customer code is <b>${esc(customerCode)}</b> and your user ID is <b>${esc(loginId)}</b>.</p>
+             <p>Please log in and complete the <b>Customer Registration Form</b> (company name, address, GSTIN and PAN) to start placing purchase orders.</p>`, { label: 'Open Customer Portal', url: `${PORTAL_URL}/portal/login` }));
                 void (0, erp_helpers_1.notifyRoles)(['DIRECTOR', 'ADMINISTRATOR', 'SALES_HEAD'], {
-                    title: 'New customer registered via portal',
-                    message: `${b.name} (${customerCode}) self-registered on the customer portal. Contact: ${b.contacts[0].name}, ${b.contacts[0].mobile}. Please review the details.`,
+                    title: 'New customer signed up on portal',
+                    message: `${fullName} (${customerCode}) created a customer portal account. Phone: ${b.phone}, email: ${loginId}. Company details will follow once they fill the Customer Registration Form.`,
                     type: 'PORTAL_REGISTRATION',
                     metadata: { customerId: customer.id },
                     sendEmailAlert: true,
@@ -318,6 +306,7 @@ router.get('/me', async (req, res, next) => {
             data: {
                 customer,
                 account,
+                profileCompleted: isProfileComplete(customer),
                 loginId: req.portal.loginId,
                 config: { gstRate: india ? GST_RATE : 0, showPrices: SHOW_PRICES, billFrom: BILL_FROM },
             },
@@ -353,6 +342,78 @@ router.post('/change-password', (0, validate_1.validate)(zod_1.z.object({
         });
         mail(account.loginId, 'Your MV Greentech portal password was changed', emailShell('Password changed', '<p>The password for your customer portal account was just changed. If this was not you, please reset your password immediately using the "Password reset request" link on the login page and contact us.</p>'));
         res.json({ success: true, message: 'Password updated successfully.' });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.put('/registration', (0, validate_1.validate)(profileSchema), async (req, res, next) => {
+    try {
+        const b = req.body;
+        const customerId = req.portal.customerId;
+        const customer = await prisma_1.prisma.customer.findUnique({ where: { id: customerId } });
+        if (!customer || !customer.isActive) {
+            res.status(404).json({ success: false, error: 'Customer not found' });
+            return;
+        }
+        if (b.gstin) {
+            const dup = await prisma_1.prisma.customer.findFirst({ where: { gstNumber: b.gstin, id: { not: customerId } }, select: { id: true } });
+            if (dup) {
+                // Deliberately vague: do not reveal whether another customer holds this GSTIN.
+                res.status(409).json({
+                    success: false,
+                    error: 'This GSTIN is already registered. Please contact MV Greentech sales if you need help.',
+                });
+                return;
+            }
+        }
+        const wasComplete = isProfileComplete(customer);
+        // The first contact is the account holder; their email is the portal login and stays fixed.
+        const contacts = b.contacts.map((c, i) => ({ ...c, email: i === 0 ? req.portal.loginId : c.email }));
+        await prisma_1.prisma.$transaction(async (tx) => {
+            await tx.customer.update({
+                where: { id: customerId },
+                data: {
+                    name: b.name,
+                    address: b.billingAddress,
+                    city: b.city,
+                    district: b.district,
+                    state: b.state,
+                    country: b.country,
+                    postalCode: b.postalCode,
+                    gstNumber: b.gstin || null,
+                    panNumber: b.pan || null,
+                },
+            });
+            await tx.contact.deleteMany({ where: { customerId } });
+            await tx.contact.createMany({
+                data: contacts.map((c, i) => ({
+                    customerId,
+                    name: c.name,
+                    designation: c.designation || null,
+                    mobile: c.mobile,
+                    email: c.email,
+                    isPrimary: i === 0,
+                })),
+            });
+            await tx.customerTurnover.deleteMany({ where: { customerId } });
+            if (b.turnovers.length) {
+                await tx.customerTurnover.createMany({
+                    data: b.turnovers.map((t) => ({ customerId, year: t.year, amount: t.amount, currency: t.currency })),
+                });
+            }
+        });
+        if (!wasComplete) {
+            void (0, erp_helpers_1.notifyRoles)(['DIRECTOR', 'ADMINISTRATOR', 'SALES_HEAD'], {
+                title: 'Portal customer completed registration',
+                message: `${b.name} (${customer.customerCode ?? ''}) filled in the Customer Registration Form (${b.city}, ${b.state}, ${b.country}). Please review the details.`,
+                type: 'PORTAL_REGISTRATION',
+                metadata: { customerId },
+                sendEmailAlert: true,
+                actionUrl: `${STAFF_URL}/customers/${customerId}`,
+            });
+        }
+        res.json({ success: true, message: 'Registration details saved.' });
     }
     catch (err) {
         next(err);
@@ -415,6 +476,14 @@ router.post('/orders', (0, validate_1.validate)(orderSchema), async (req, res, n
             where: { id: req.portal.customerId },
             include: { contacts: { where: { isPrimary: true }, take: 1 } },
         });
+        if (customer && customer.isActive && !isProfileComplete(customer)) {
+            res.status(403).json({
+                success: false,
+                code: 'PROFILE_INCOMPLETE',
+                error: 'Please complete your Customer Registration Form before placing an order.',
+            });
+            return;
+        }
         if (!customer || !customer.isActive) {
             res.status(403).json({ success: false, error: 'Account not active' });
             return;

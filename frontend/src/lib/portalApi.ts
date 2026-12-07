@@ -45,6 +45,7 @@ export interface PortalMe {
     contacts: PortalContact[]; turnovers: { year: string; amount: string; currency: string }[];
   };
   loginId: string;
+  profileCompleted?: boolean;
   account?: { createdAt: string; lastLogin: string | null } | null;
   config: { gstRate: number; showPrices: boolean; billFrom: { name: string; address: string; gstin: string } };
 }
@@ -57,6 +58,7 @@ export interface PortalOrder {
 
 export const portalApi = {
   register: async (data: unknown) => (await portal.post('/v1/portal/register', data)).data,
+  completeRegistration: async (data: unknown) => (await portal.put('/v1/portal/registration', data)).data,
   login: async (data: { loginId: string; password: string }) => (await portal.post('/v1/portal/login', data)).data,
   forgot: async (loginId: string) => (await portal.post('/v1/portal/forgot-password', { loginId })).data,
   reset: async (token: string, password: string) => (await portal.post('/v1/portal/reset-password', { token, password })).data,
