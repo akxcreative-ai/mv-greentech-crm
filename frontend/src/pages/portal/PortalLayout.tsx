@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, NavLink, Navigate, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Home, ShoppingCart, FileText, ClipboardList, UserCircle, LogOut, Loader2 } from 'lucide-react';
+import { Home, ShoppingCart, FileText, ClipboardList, UserCircle, ClipboardCheck, LogOut, Loader2 } from 'lucide-react';
 import { clearPortalToken, getPortalToken, portalApi } from '../../lib/portalApi';
 
 export const PORTAL_WEBSITE_URL = 'https://mvgreentech.com';
@@ -71,6 +71,7 @@ export const PortalLayout: React.FC = () => {
           <NavLink to="/portal/order" className={navCls}><ShoppingCart className="w-4 h-4" />Place Order</NavLink>
           <NavLink to="/portal/orders" className={navCls}><ClipboardList className="w-4 h-4" />My Orders</NavLink>
           <NavLink to="/portal/quotation" className={navCls}><FileText className="w-4 h-4" />Request Quotation</NavLink>
+          <NavLink to="/portal/registration" className={navCls}><ClipboardCheck className="w-4 h-4" />Registration Form{!me.profileCompleted && <span className="w-2 h-2 rounded-full bg-amber-500" aria-label="incomplete" />}</NavLink>
           <NavLink to="/portal/profile" className={navCls}><UserCircle className="w-4 h-4" />Profile</NavLink>
         </nav>
       </header>

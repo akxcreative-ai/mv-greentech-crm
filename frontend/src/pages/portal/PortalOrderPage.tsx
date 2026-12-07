@@ -94,6 +94,16 @@ export const PortalOrderPage: React.FC = () => {
     );
   }
 
+  if (!me.profileCompleted) {
+    return (
+      <div className="glass-card p-6 max-w-xl mx-auto text-center space-y-3">
+        <h1 className="text-lg font-bold text-slate-900">Complete your registration first</h1>
+        <p className="text-sm text-slate-600">Please fill in the Customer Registration Form (company, address, GSTIN/PAN) before placing a purchase order.</p>
+        <Link to="/portal/registration" className="inline-block rounded-lg bg-emerald-600 text-white text-sm font-semibold px-4 py-2 hover:bg-emerald-700">Open Registration Form</Link>
+      </div>
+    );
+  }
+
   const billTo = [c.address, c.city, c.district, c.state, c.postalCode, c.country].filter(Boolean).join(', ');
 
   return (

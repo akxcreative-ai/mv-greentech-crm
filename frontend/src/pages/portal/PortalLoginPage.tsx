@@ -46,7 +46,7 @@ export const PortalLoginPage: React.FC = () => {
       </form>
 
       <div className="mt-6 pt-5 border-t border-slate-100 space-y-2.5">
-        <Link to="/portal/register" className={linkCls}><UserPlus className="w-4 h-4 text-emerald-600" />Customer Registration Form</Link>
+        <Link to="/portal/register" className={linkCls}><UserPlus className="w-4 h-4 text-emerald-600" />New user? Register here</Link>
         <Link to="/portal/order" className={linkCls}><ShoppingCart className="w-4 h-4 text-emerald-600" />Online Purchase Order Placement</Link>
         <Link to="/portal/quotation" className={linkCls}><FileText className="w-4 h-4 text-emerald-600" />Invite New Quotation</Link>
         <InstallAppButton className={linkCls + ' [&>svg]:text-emerald-600'} />

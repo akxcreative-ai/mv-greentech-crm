@@ -15,6 +15,11 @@ export const PortalHomePage: React.FC = () => {
         <h1 className="text-xl font-bold text-slate-900">Welcome{primary ? `, ${primary.name}` : ''}</h1>
         <p className="text-sm text-slate-500">{me.customer.name} · Customer code {me.customer.customerCode}</p>
       </div>
+      {!me.profileCompleted && (
+        <Link to="/portal/registration" className="block rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 hover:bg-amber-100">
+          <strong>Complete your Customer Registration Form</strong> — add your company, address, GSTIN/PAN details to start placing purchase orders.
+        </Link>
+      )}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Link to="/portal/order" className={tile}>
           <ShoppingCart className="w-6 h-6 text-emerald-600" />
