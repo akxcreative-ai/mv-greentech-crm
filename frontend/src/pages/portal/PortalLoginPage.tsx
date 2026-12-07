@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Lock, User, UserPlus, ShoppingCart, FileText } from 'lucide-react';
+import { Lock, User, UserPlus } from 'lucide-react';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { apiError, getPortalToken, portalApi, setPortalToken } from '../../lib/portalApi';
 import { PortalPublicFrame } from './PortalLayout';
-import { InstallAppButton } from './InstallAppButton';
 
 const linkCls = 'flex items-center gap-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-emerald-500 hover:bg-emerald-50 text-sm font-medium text-slate-800 transition-colors w-full';
 
@@ -47,9 +46,6 @@ export const PortalLoginPage: React.FC = () => {
 
       <div className="mt-6 pt-5 border-t border-slate-100 space-y-2.5">
         <Link to="/portal/register" className={linkCls}><UserPlus className="w-4 h-4 text-emerald-600" />New user? Register here</Link>
-        <Link to="/portal/order" className={linkCls}><ShoppingCart className="w-4 h-4 text-emerald-600" />Online Purchase Order Placement</Link>
-        <Link to="/portal/quotation" className={linkCls}><FileText className="w-4 h-4 text-emerald-600" />Invite New Quotation</Link>
-        <InstallAppButton className={linkCls + ' [&>svg]:text-emerald-600'} />
       </div>
     </PortalPublicFrame>
   );
