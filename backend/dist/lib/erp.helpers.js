@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.generateSequentialNumber = generateSequentialNumber;
 exports.notifyRoles = notifyRoles;
 exports.notifyUsers = notifyUsers;
+exports.resolveValidUserId = resolveValidUserId;
 exports.recordApprovalLog = recordApprovalLog;
 exports.ensureInventoryRecord = ensureInventoryRecord;
 exports.syncInventoryTotals = syncInventoryTotals;
@@ -137,6 +138,12 @@ async function notifyUsers(userIds, payload) {
     catch (err) {
         console.warn('Non-fatal user notification error:', err);
     }
+}
+async function resolveValidUserId(userId) {
+    if (!userId || userId.startsWith('demo-'))
+        return null;
+    const found = await prisma_1.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+    return found?.id || null;
 }
 /**
  * Records an immutable approval log entry.

@@ -9,6 +9,7 @@ import {
   notifyRoles,
   notifyUsers,
   recordApprovalLog,
+  resolveValidUserId,
 } from '../lib/erp.helpers';
 
 const router = Router();
@@ -815,6 +816,8 @@ router.delete(
         return;
       }
 
+      const auditUserId = await resolveValidUserId(req.user?.id);
+
       await prisma.$transaction([
         prisma.approvalLog.deleteMany({
           where: { entityType: 'PAYMENT_REQUEST', entityId: id },
@@ -822,7 +825,7 @@ router.delete(
         prisma.paymentRequest.delete({ where: { id } }),
         prisma.auditLog.create({
           data: {
-            userId: req.user!.id,
+            userId: auditUserId,
             action: 'DELETE',
             entity: 'PaymentRequest',
             entityId: id,

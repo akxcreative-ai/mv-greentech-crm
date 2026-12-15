@@ -661,6 +661,7 @@ router.delete('/requests/:id', (0, auth_1.requireRole)('ADMINISTRATOR', 'DIRECTO
             });
             return;
         }
+        const auditUserId = await (0, erp_helpers_1.resolveValidUserId)(req.user?.id);
         await prisma_1.prisma.$transaction([
             prisma_1.prisma.approvalLog.deleteMany({
                 where: { entityType: 'PAYMENT_REQUEST', entityId: id },
@@ -668,7 +669,7 @@ router.delete('/requests/:id', (0, auth_1.requireRole)('ADMINISTRATOR', 'DIRECTO
             prisma_1.prisma.paymentRequest.delete({ where: { id } }),
             prisma_1.prisma.auditLog.create({
                 data: {
-                    userId: req.user.id,
+                    userId: auditUserId,
                     action: 'DELETE',
                     entity: 'PaymentRequest',
                     entityId: id,

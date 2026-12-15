@@ -170,6 +170,12 @@ export async function notifyUsers(
   }
 }
 
+export async function resolveValidUserId(userId?: string | null): Promise<string | null> {
+  if (!userId || userId.startsWith('demo-')) return null;
+  const found = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  return found?.id || null;
+}
+
 /**
  * Records an immutable approval log entry.
  */

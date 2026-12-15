@@ -11,6 +11,7 @@ import {
   recordApprovalLog,
   ensureInventoryRecord,
   syncInventoryTotals,
+  resolveValidUserId,
 } from '../lib/erp.helpers';
 
 const router = Router();
@@ -565,6 +566,8 @@ router.delete(
         return;
       }
 
+      const auditUserId = await resolveValidUserId(req.user?.id);
+
       await prisma.$transaction(async (tx) => {
         // Release any active stock reservations back to central inventory
         for (const resv of order.stockReservations) {
@@ -594,7 +597,7 @@ router.delete(
 
         await tx.auditLog.create({
           data: {
-            userId: req.user!.id,
+            userId: auditUserId,
             action: 'DELETE',
             entity: 'Order',
             entityId: id,

@@ -485,6 +485,7 @@ router.delete('/:id', (0, auth_1.requireRole)('ADMINISTRATOR', 'DIRECTOR'), asyn
             res.status(404).json({ success: false, error: 'Sales Order not found' });
             return;
         }
+        const auditUserId = await (0, erp_helpers_1.resolveValidUserId)(req.user?.id);
         await prisma_1.prisma.$transaction(async (tx) => {
             // Release any active stock reservations back to central inventory
             for (const resv of order.stockReservations) {
@@ -512,7 +513,7 @@ router.delete('/:id', (0, auth_1.requireRole)('ADMINISTRATOR', 'DIRECTOR'), asyn
             await tx.order.delete({ where: { id } });
             await tx.auditLog.create({
                 data: {
-                    userId: req.user.id,
+                    userId: auditUserId,
                     action: 'DELETE',
                     entity: 'Order',
                     entityId: id,
