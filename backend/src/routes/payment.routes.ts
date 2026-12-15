@@ -794,6 +794,59 @@ router.put(
   }
 );
 
+// DELETE /requests/:id - Permanently delete a payment request
+router.delete(
+  '/requests/:id',
+  requireRole('ADMINISTRATOR', 'DIRECTOR', 'ACCOUNTANT'),
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { id } = req.params;
+      const existing = await prisma.paymentRequest.findUnique({ where: { id } });
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Payment request not found' });
+        return;
+      }
+
+      if (req.user?.role === 'ACCOUNTANT' && existing.status === 'PAID') {
+        res.status(403).json({
+          success: false,
+          error: 'Only Director or Administrator can delete an already PAID payment request.',
+        });
+        return;
+      }
+
+      await prisma.$transaction([
+        prisma.approvalLog.deleteMany({
+          where: { entityType: 'PAYMENT_REQUEST', entityId: id },
+        }),
+        prisma.paymentRequest.delete({ where: { id } }),
+        prisma.auditLog.create({
+          data: {
+            userId: req.user!.id,
+            action: 'DELETE',
+            entity: 'PaymentRequest',
+            entityId: id,
+            changes: {
+              requestNumber: existing.requestNumber,
+              payeeName: existing.payeeName,
+              amount: existing.amount.toString(),
+              status: existing.status,
+              deletedAt: new Date().toISOString(),
+            },
+          },
+        }),
+      ]);
+
+      res.json({
+        success: true,
+        message: `Payment Request ${existing.requestNumber} permanently deleted.`,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // ─── INCOMING CUSTOMER PAYMENT RECEIPTS ─────────────────────
 
 router.get(

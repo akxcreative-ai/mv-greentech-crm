@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Receipt,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { paymentsApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -384,6 +385,17 @@ export const AccountsPaymentsPage: React.FC = () => {
     },
   });
 
+  const deleteRequestMutation = useMutation({
+    mutationFn: (id: string) => paymentsApi.deleteRequest(id),
+    onSuccess: (res) => {
+      invalidateAll();
+      showNoticeMsg(res.message || 'Payment request permanently deleted.');
+    },
+    onError: (err: any) => {
+      alert(err.response?.data?.error || err.message || 'Failed to delete payment request');
+    },
+  });
+
   const handleExportCsv = async () => {
     try {
       const blob = await paymentsApi.exportCsv({
@@ -498,25 +510,30 @@ export const AccountsPaymentsPage: React.FC = () => {
     {
       header: 'Status',
       accessorKey: 'status',
-      render: (r) => (
-        <div className="space-y-1">
-          <Badge status={r.status} size="sm" dot />
-          <p className="text-[11px] text-slate-600">
-            To:{' '}
-            <span className="font-semibold text-slate-800">
-              {r.targetDirector ? `${r.targetDirector.firstName} ${r.targetDirector.lastName}` : 'All Directors'}
-            </span>
-          </p>
-          {r.directorRemarks && (
-            <p className="text-[11px] text-slate-600 max-w-[180px] truncate" title={r.directorRemarks}>
-              Note: {r.directorRemarks}
+      render: (r) => {
+        const isPending = r.status === 'PENDING_APPROVAL';
+        const directorPerson = isPending ? r.targetDirector : r.approvedBy || r.targetDirector;
+        const directorLabel = directorPerson
+          ? `${directorPerson.firstName} ${directorPerson.lastName}`
+          : 'All Directors';
+        return (
+          <div className="space-y-1">
+            <Badge status={r.status} size="sm" dot />
+            <p className="text-[11px] text-slate-600">
+              {isPending ? 'To:' : 'By:'}{' '}
+              <span className="font-semibold text-slate-800">{directorLabel}</span>
             </p>
-          )}
-          {r.utrNumber && (
-            <p className="text-[11px] font-mono text-emerald-800">UTR: {r.utrNumber}</p>
-          )}
-        </div>
-      ),
+            {r.directorRemarks && (
+              <p className="text-[11px] text-slate-600 max-w-[180px] truncate" title={r.directorRemarks}>
+                Note: {r.directorRemarks}
+              </p>
+            )}
+            {r.utrNumber && (
+              <p className="text-[11px] font-mono text-emerald-800">UTR: {r.utrNumber}</p>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: 'Actions',
@@ -559,6 +576,24 @@ export const AccountsPaymentsPage: React.FC = () => {
             >
               Mark Paid
             </Button>
+          )}
+          {(isDirector || (user?.role === 'ACCOUNTANT' && r.status !== 'PAID')) && (
+            <button
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Are you sure you want to PERMANENTLY delete Payment Request ${r.requestNumber} (${r.payeeName} — ₹${Number(r.amount).toLocaleString('en-IN')})?\n\nThis action cannot be undone.`
+                  )
+                ) {
+                  deleteRequestMutation.mutate(r.id);
+                }
+              }}
+              disabled={deleteRequestMutation.isPending}
+              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+              title="Permanently Delete Payment Request"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
           )}
         </div>
       ),

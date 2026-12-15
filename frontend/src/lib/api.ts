@@ -826,6 +826,10 @@ export const paymentsApi = {
     const res = await api.put(`/v1/payments/requests/${id}/mark-paid`, data);
     return res.data;
   },
+  deleteRequest: async (id: string): Promise<ApiResponse<{ message?: string }> & { message?: string }> => {
+    const res = await api.delete(`/v1/payments/requests/${id}`);
+    return res.data;
+  },
   listCustomerReceipts: async (params?: Record<string, unknown>): Promise<ApiResponse<any[]>> => {
     const res = await api.get('/v1/payments/customer-receipts', { params });
     return res.data;
